@@ -68,7 +68,7 @@ function init() {
         function relations(id) {
             const hit = relCache[id]
             if (hit && Date.now() - hit.at < 30 * 60 * 1000) return hit.items
-            if (relFailed[id] && Date.now() - relFailed[id] < 10 * 60 * 1000) return hit ? hit.items : []
+            if (relFailed[id] && Date.now() - relFailed[id] < 45 * 1000) return hit ? hit.items : []
             try {
                 const details = $anilist.getAnimeDetails(id)
                 const edges = (details && details.relations && details.relations.edges) || []
@@ -109,6 +109,7 @@ function init() {
         let rendering = false
         let renderStarted = 0
         let renderAgain = false
+        let rowTries = 0
 
         const ICON_BELL = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 8 3 8H3s3-1 3-8"/><path d="M10.3 20a2 2 0 0 0 3.4 0"/></svg>'
 
@@ -133,6 +134,8 @@ function init() {
         function snapshot(id) {
             const entry = listEntry(id)
             const items = relations(id)
+            // No answer from AniList yet (still loading or failed): say so instead of "No sequel", and try again soon
+            const pending = !relCache[id]
             const status = entry ? String(entry.status || "") : "NONE"
             const rows = items.map((r) => {
                 const e = listEntry(r.id)
@@ -144,13 +147,13 @@ function init() {
             })
             // Flash when you finished this one and have not watched a direct sequel or prequel yet
             const flash = status === "COMPLETED" && !muted[id] && rows.some((r) => !r.seen)
-            return { id: id, status: status, rows: rows, flash: flash, muted: !!muted[id] }
+            return { id: id, status: status, rows: rows, flash: flash, muted: !!muted[id], pending: pending }
         }
 
         function barHtml(s) {
             const hasSequel = s.rows.some((r) => r.kind === "Sequel")
             const hasPrequel = s.rows.some((r) => r.kind === "Prequel")
-            const text = hasSequel && hasPrequel ? "Sequel / Prequel" : hasSequel ? "Sequel" : hasPrequel ? "Prequel" : "No sequel"
+            const text = s.pending ? "Checking..." : hasSequel && hasPrequel ? "Sequel / Prequel" : hasSequel ? "Sequel" : hasPrequel ? "Prequel" : "No sequel"
             const empty = s.rows.length === 0
             let menu = ""
             if (menuOpen) {
@@ -169,10 +172,14 @@ function init() {
             return CSS + "<div class=\"sa-btn" + (s.flash ? " sa-flash" : "") + (empty ? " sa-dim" : "") + "\" id=\"sa-btn\" title=\"Direct sequels and prequels\">" + ICON_BELL + "<span>" + text + "</span></div>" + menu
         }
 
-        function wireBar(s) {
+        function wireBar(s, attempt) {
             ctx.setTimeout(async () => {
                 try {
                     const btn = await ctx.dom.queryOne("#sa-btn")
+                    if (!btn && attempt < 4) {
+                        wireBar(s, attempt + 1)
+                        return
+                    }
                     if (btn) {
                         btn.addEventListener("click", () => {
                             menuOpen = !menuOpen
@@ -218,7 +225,15 @@ function init() {
             renderStarted = Date.now()
             try {
                 const row = await ctx.dom.queryOne(ROW)
-                if (!row) return
+                if (!row) {
+                    // The page is still being built: look again shortly
+                    if (rowTries < 25) {
+                        rowTries++
+                        ctx.setTimeout(() => scheduleBar(0, false), 600)
+                    }
+                    return
+                }
+                rowTries = 0
                 const s = snapshot(id)
                 const sig = JSON.stringify([s, menuOpen])
                 let bar = await ctx.dom.queryOne(BAR)
@@ -230,7 +245,9 @@ function init() {
                     row.append(bar)
                 }
                 bar.setInnerHTML(barHtml(s))
-                wireBar(s)
+                wireBar(s, 0)
+                // Still waiting for AniList: ask again in a little while
+                if (s.pending) ctx.setTimeout(() => scheduleBar(0, false), 5000)
             }
             catch (e) {
                 console.warn("sequel-alert: could not draw the button", e)
@@ -496,6 +513,6 @@ function init() {
         // Keep the flashing up to date when your list changes
         ctx.setInterval(() => {
             if (currentId()) scheduleBar(0, false)
-        }, 20000)
+        }, 4000)
     })
 }

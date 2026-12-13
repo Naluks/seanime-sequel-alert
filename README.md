@@ -22,3 +22,7 @@ Then reload the page (Ctrl+R) and grant the permissions.
 - storage: remembers which anime you muted
 - anilist: reads your list and the relations of each anime
 - network (127.0.0.1 / localhost only): asks your own Seanime for the missed sequels
+
+## Changelog
+
+- 1.0.1: The button shows "Checking..." until AniList answers, retries faster, and no longer stays blank.
