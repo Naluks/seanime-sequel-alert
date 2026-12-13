@@ -1,0 +1,28 @@
+{
+  "id": "sequel-alert",
+  "name": "Sequel Alert",
+  "version": "1.0.0",
+  "manifestURI": "https://raw.githubusercontent.com/Naluks/seanime-sequel-alert/main/sequel-alert.json",
+  "language": "javascript",
+  "type": "plugin",
+  "description": "A Sequel / Prequel button on the anime page that flashes when you finish an anime and have not watched its direct sequel or prequel, plus a Missed sequels toggle next to the Adult toggle on the Search page.",
+  "author": "Naluks",
+  "icon": "https://raw.githubusercontent.com/Naluks/seanime-sequel-alert/main/icon.png",
+  "website": "https://github.com/Naluks/seanime-sequel-alert",
+  "readme": "https://raw.githubusercontent.com/Naluks/seanime-sequel-alert/main/README.md",
+  "notes": "Works next to Exclude Anime on List, Entry Page Tools and Hover Redesign: it only adds its own button and toggle.",
+  "lang": "multi",
+  "payloadURI": "https://raw.githubusercontent.com/Naluks/seanime-sequel-alert/main/code.js",
+  "plugin": {
+    "version": "1",
+    "permissions": {
+      "scopes": ["storage", "anilist"],
+      "allow": {
+        "networkAccess": {
+          "allowedDomains": ["http://127.0.0.1", "http://localhost"],
+          "reasoning": "Asks this Seanime server for the list of sequels you have not added (/api/v1/anilist/list-missed-sequels)."
+        }
+      }
+    }
+  }
+}
