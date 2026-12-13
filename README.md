@@ -26,3 +26,4 @@ Then reload the page (Ctrl+R) and grant the permissions.
 ## Changelog
 
 - 1.0.1: The button shows "Checking..." until AniList answers, retries faster, and no longer stays blank.
+- 1.1.0: Clicks are handled inside the page, so the Sequel button and the Missed sequels toggle react on the first click (needs the script permission, re-grant after updating). Missed sequels looks like the Adult switch and sits in the same row; it notices "Only my list" from Exclude Anime on List.

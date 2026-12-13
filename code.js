@@ -104,7 +104,6 @@ function init() {
         }
 
         // ------------------------------------------------------------------ the button on the anime page
-        let menuOpen = false
         let lastSig = ""
         let rendering = false
         let renderStarted = 0
@@ -114,7 +113,7 @@ function init() {
         const ICON_BELL = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 8 3 8H3s3-1 3-8"/><path d="M10.3 20a2 2 0 0 0 3.4 0"/></svg>'
 
         const CSS = "<style>"
-            + "[data-sa-bar]{position:relative;display:inline-flex}"
+            + "[data-sa-bar]{position:relative;display:inline-flex}[data-sa-bar] .sa-menu{display:none}[data-sa-bar][data-open] .sa-menu{display:block}"
             + ".sa-btn{display:inline-flex;align-items:center;gap:.45rem;height:2.5rem;padding:0 .9rem;border-radius:.5rem;cursor:pointer;user-select:none;font-weight:600;font-size:.9rem;color:#fff;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.12)}"
             + ".sa-btn:hover{background:rgba(255,255,255,.2)}"
             + ".sa-btn.sa-dim{color:rgba(255,255,255,.5)}"
@@ -155,61 +154,18 @@ function init() {
             const hasPrequel = s.rows.some((r) => r.kind === "Prequel")
             const text = s.pending ? "Checking..." : hasSequel && hasPrequel ? "Sequel / Prequel" : hasSequel ? "Sequel" : hasPrequel ? "Prequel" : "No sequel"
             const empty = s.rows.length === 0
-            let menu = ""
-            if (menuOpen) {
-                const rows = s.rows.map((r) => {
-                    const meta = [FORMAT_TEXT[r.format] || r.format, r.year ? String(r.year) : "", STATUS_TEXT[r.status] || r.status].filter(Boolean).join(" | ")
-                    return "<div class=\"sa-row\" id=\"sa-go-" + r.id + "\"><div><div class=\"sa-t\">" + esc(r.title) + "</div><div class=\"sa-s\">" + esc(meta)
-                        + (r.onList ? " | On your list: " + esc(r.listText) : " | Not on your list") + "</div></div>"
-                        + "<span class=\"sa-tag" + (r.kind === "Prequel" ? " sa-p" : "") + "\">" + r.kind + "</span></div>"
-                })
-                menu = "<div class=\"sa-menu\">"
-                    + (rows.length ? rows.join("") : "<div class=\"sa-s\" style=\"padding:.6rem\">This anime has no direct sequel or prequel on AniList.</div>")
-                    + "<div class=\"sa-sep\"></div>"
-                    + "<div class=\"sa-stop\" id=\"sa-mute\">" + (s.muted ? "Flash again for this anime" : "Stop button flashing for this anime") + "</div>"
-                    + "</div>"
-            }
-            return CSS + "<div class=\"sa-btn" + (s.flash ? " sa-flash" : "") + (empty ? " sa-dim" : "") + "\" id=\"sa-btn\" title=\"Direct sequels and prequels\">" + ICON_BELL + "<span>" + text + "</span></div>" + menu
-        }
-
-        function wireBar(s, attempt) {
-            ctx.setTimeout(async () => {
-                try {
-                    const btn = await ctx.dom.queryOne("#sa-btn")
-                    if (!btn && attempt < 4) {
-                        wireBar(s, attempt + 1)
-                        return
-                    }
-                    if (btn) {
-                        btn.addEventListener("click", () => {
-                            menuOpen = !menuOpen
-                            drawBar(true)
-                        })
-                    }
-                    const mute = await ctx.dom.queryOne("#sa-mute")
-                    if (mute) {
-                        mute.addEventListener("click", () => {
-                            if (muted[s.id]) delete muted[s.id]
-                            else muted[s.id] = true
-                            saveMuted()
-                            drawBar(true)
-                        })
-                    }
-                    for (let i = 0; i < s.rows.length; i++) {
-                        const target = s.rows[i].id
-                        const row = await ctx.dom.queryOne("#sa-go-" + target)
-                        if (row) {
-                            row.addEventListener("click", () => {
-                                menuOpen = false
-                                ctx.screen.navigateTo("/entry", { id: String(target) })
-                            })
-                        }
-                    }
-                }
-                catch (e) {
-                    console.warn("sequel-alert: could not connect the buttons", e)
-                }
-            }, 80)
+            const rows = s.rows.map((r) => {
+                const meta = [FORMAT_TEXT[r.format] || r.format, r.year ? String(r.year) : "", STATUS_TEXT[r.status] || r.status].filter(Boolean).join(" | ")
+                return "<div class=\"sa-row\" data-sa-act=\"go\" data-sa-arg=\"" + r.id + "\"><div><div class=\"sa-t\">" + esc(r.title) + "</div><div class=\"sa-s\">" + esc(meta)
+                    + (r.onList ? " | On your list: " + esc(r.listText) : " | Not on your list") + "</div></div>"
+                    + "<span class=\"sa-tag" + (r.kind === "Prequel" ? " sa-p" : "") + "\">" + r.kind + "</span></div>"
+            })
+            const menu = "<div class=\"sa-menu\">"
+                + (rows.length ? rows.join("") : "<div class=\"sa-s\" style=\"padding:.6rem\">" + (s.pending ? "Still asking AniList..." : "This anime has no direct sequel or prequel on AniList.") + "</div>")
+                + "<div class=\"sa-sep\"></div>"
+                + "<div class=\"sa-stop\" data-sa-act=\"mute\" data-sa-arg=\"" + s.id + "\">" + (s.muted ? "Flash again for this anime" : "Stop button flashing for this anime") + "</div>"
+                + "</div>"
+            return CSS + "<div class=\"sa-btn" + (s.flash ? " sa-flash" : "") + (empty ? " sa-dim" : "") + "\" data-sa-act=\"menu\" title=\"Direct sequels and prequels\">" + ICON_BELL + "<span>" + text + "</span></div>" + menu
         }
 
         async function drawBar(force) {
@@ -235,7 +191,7 @@ function init() {
                 }
                 rowTries = 0
                 const s = snapshot(id)
-                const sig = JSON.stringify([s, menuOpen])
+                const sig = JSON.stringify([s])
                 let bar = await ctx.dom.queryOne(BAR)
                 if (bar && !force && sig === lastSig) return
                 lastSig = sig
@@ -245,7 +201,6 @@ function init() {
                     row.append(bar)
                 }
                 bar.setInnerHTML(barHtml(s))
-                wireBar(s, 0)
                 // Still waiting for AniList: ask again in a little while
                 if (s.pending) ctx.setTimeout(() => scheduleBar(0, false), 5000)
             }
@@ -329,27 +284,27 @@ function init() {
         }
 
         const SEARCH_CSS = "<style>"
-            + ".sa-tg{display:inline-flex;align-items:center;gap:.5rem;height:2.5rem;padding:0 .75rem;border-radius:.5rem;cursor:pointer;user-select:none;font-size:.85rem;font-weight:500;color:#e4e4e7;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.1);white-space:nowrap}"
-            + ".sa-tg:hover{background:rgba(255,255,255,.12)}"
-            + ".sa-track{width:2.2rem;height:1.25rem;border-radius:9999px;background:rgba(255,255,255,.18);position:relative;transition:background .15s}"
-            + ".sa-track::after{content:'';position:absolute;top:.15rem;left:.15rem;width:.95rem;height:.95rem;border-radius:9999px;background:#fff;transition:transform .15s}"
-            + ".sa-tg.sa-on .sa-track{background:#6152df}.sa-tg.sa-on .sa-track::after{transform:translateX(.95rem)}"
+            + ".sa-tg{display:inline-flex;align-items:center;gap:.5rem;cursor:pointer;user-select:none;font-size:.875rem;font-weight:500;color:#e4e4e7;white-space:nowrap}"
+            + ".sa-track{flex:none;width:var(--sa-w,2.5rem);height:var(--sa-h,1.5rem);border-radius:9999px;background:#52525b;position:relative;transition:background .15s}"
+            + ".sa-track::after{content:'';position:absolute;top:2px;left:2px;height:calc(100% - 4px);aspect-ratio:1;border-radius:9999px;background:#fff;transition:transform .15s}"
+            + ".sa-tg.sa-on .sa-track{background:#6152df}.sa-tg.sa-on .sa-track::after{left:calc(100% - 2px);transform:translateX(-100%)}"
             + "</style>"
 
         function toggleHtml() {
-            return SEARCH_CSS + "<div class=\"sa-tg" + (missedOn ? " sa-on" : "") + "\" id=\"sa-toggle\" title=\"Show the sequels of anime you watched that are not on your list\"><span>Missed sequels</span><span class=\"sa-track\"></span></div>"
+            return SEARCH_CSS + "<div class=\"sa-tg" + (missedOn ? " sa-on" : "") + "\" data-sa-act=\"missed\" title=\"Show the sequels of anime you watched that are not on your list\"><span class=\"sa-track\"></span><span>Missed sequels</span></div>"
         }
 
         function panelHtml() {
             let body
-            if (missedLoading && !missed) body = "<p class=\"sa-note\">Looking for the sequels you missed... this can take a moment the first time.</p>"
+            if (listMode === "only") body = "<p class=\"sa-note\">\"Only my list\" is on (Exclude Anime on List), and missed sequels are by definition not on your list. Switch it to \"Show all\" or \"Exclude my list\".</p>"
+            else if (missedLoading && !missed) body = "<p class=\"sa-note\">Looking for the sequels you missed... this can take a moment the first time.</p>"
             else if (missedError && !missed) body = "<p class=\"sa-note\">Could not load them: " + esc(missedError) + "</p>"
             else if (missed && missed.length === 0) body = "<p class=\"sa-note\">No missed sequels: every direct sequel of what you watched is already on your list.</p>"
             else {
                 body = "<div class=\"sa-grid\">" + (missed || []).map((m) => {
                     const meta = [capitalize(m.season) + (m.year ? " " + m.year : ""), FORMAT_TEXT[m.format] || m.format].filter((x) => x && String(x).trim()).join(" | ")
                     const cover = m.cover ? "<img src=\"" + esc(m.cover) + "\" alt=\"\" loading=\"lazy\">" : ""
-                    return "<div class=\"sa-card\" id=\"sa-m-" + m.id + "\"><div class=\"sa-cv\">" + cover
+                    return "<div class=\"sa-card\" data-sa-act=\"open\" data-sa-arg=\"" + m.id + "\"><div class=\"sa-cv\">" + cover
                         + (m.status === "RELEASING" || m.status === "NOT_YET_RELEASED" ? "<span class=\"sa-pill\">" + (STATUS_TEXT[m.status] || m.status) + "</span>" : "")
                         + "</div><div class=\"sa-ct\">" + esc(m.title) + "</div><div class=\"sa-cs\">" + esc(meta) + "</div></div>"
                 }).join("") + "</div>"
@@ -367,8 +322,8 @@ function init() {
                 + ".sa-ct{margin-top:.5rem;font-size:.9rem;font-weight:600;line-height:1.25;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;color:#fff}"
                 + ".sa-cs{font-size:.75rem;color:rgba(255,255,255,.6);margin-top:.1rem}"
                 + "</style>"
-                + "<div class=\"sa-head\"><h3>Missed sequels" + (missed ? " <span class=\"sa-small\">" + missed.length + "</span>" : "") + "</h3>"
-                + "<div class=\"sa-refresh\" id=\"sa-refresh\">Refresh</div></div>" + body
+                + "<div class=\"sa-head\"><h3>Missed sequels" + (missed && listMode !== "only" ? " <span class=\"sa-small\">" + missed.length + "</span>" : "") + "</h3>"
+                + "<div class=\"sa-refresh\" data-sa-act=\"refresh\">Refresh</div></div>" + body
         }
 
         function capitalize(s) {
@@ -376,9 +331,25 @@ function init() {
             return s ? s.charAt(0).toUpperCase() + s.slice(1) : ""
         }
 
+        // The mode of the "Exclude Anime on List" plugin (its buttons are in the page; the active one is tinted)
+        let listMode = "all"
+        async function readListMode() {
+            try {
+                const btns = await ctx.dom.query("[data-rw-search-control] button")
+                if (!btns || btns.length < 3) return "all"
+                const active = (el) => /97,\s*82,\s*223/.test(String((el.attributes && el.attributes.style) || ""))
+                if (active(btns[2])) return "only"
+                if (active(btns[1])) return "exclude"
+            }
+            catch (e) {}
+            return "all"
+        }
+
         let searchRendering = false
         let searchAgain = false
         let searchStarted = 0
+        let toggleSig = ""
+        let panelSig = ""
 
         async function drawSearch(force) {
             if (page.get().pathname !== "/search") return
@@ -388,57 +359,43 @@ function init() {
             searchAgain = false
             searchStarted = Date.now()
             try {
-                // the toggle goes right after the Adult switch
+                // the toggle goes next to the Adult switch, on the same row
                 let wrap = await ctx.dom.queryOne("[data-sa-toggle-wrap]")
                 if (!wrap) {
                     const box = await ctx.dom.queryOne(OPTIONS)
                     if (!box) return
-                    const sw = await ctx.dom.queryOne(OPTIONS + " [role=\"switch\"]")
                     wrap = await ctx.dom.createElement("div")
                     wrap.setAttribute("data-sa-toggle-wrap", "")
                     wrap.setCssText("display:flex;align-items:center")
-                    let anchor = null
-                    if (sw) anchor = await sw.getParent()
-                    if (anchor) anchor.after(wrap)
-                    else box.append(wrap)
+                    // the page script moves it next to the Adult switch (same row)
+                    box.append(wrap)
+                    toggleSig = ""
                 }
-                wrap.setInnerHTML(toggleHtml())
-                await new Promise((r) => ctx.setTimeout(r, 80))
-                const tg = await ctx.dom.queryOne("#sa-toggle")
-                if (tg) {
-                    tg.addEventListener("click", () => {
-                        missedOn = !missedOn
-                        if (missedOn) loadMissed(false)
-                        drawSearch(true)
-                    })
+                const mode = await readListMode()
+                const tsig = String(missedOn)
+                if (force || tsig !== toggleSig) {
+                    toggleSig = tsig
+                    wrap.setInnerHTML(toggleHtml())
                 }
                 const list = await ctx.dom.queryOne(LIST)
                 let panel = await ctx.dom.queryOne("[data-sa-panel]")
                 if (missedOn && list) {
+                    listMode = mode
+                    const psig = JSON.stringify([missed, missedError, missedLoading, listMode])
                     if (!panel) {
                         panel = await ctx.dom.createElement("div")
                         panel.setAttribute("data-sa-panel", "")
                         list.append(panel)
+                        panelSig = ""
                     }
-                    panel.setInnerHTML(panelHtml())
-                    ctx.setTimeout(async () => {
-                        try {
-                            const refresh = await ctx.dom.queryOne("#sa-refresh")
-                            if (refresh) refresh.addEventListener("click", () => loadMissed(true))
-                            const cards = missed || []
-                            for (let i = 0; i < cards.length; i++) {
-                                const target = cards[i].id
-                                const card = await ctx.dom.queryOne("#sa-m-" + target)
-                                if (card) card.addEventListener("click", () => ctx.screen.navigateTo("/entry", { id: String(target) }))
-                            }
-                        }
-                        catch (e) {
-                            console.warn("sequel-alert: could not connect the cards", e)
-                        }
-                    }, 80)
+                    if (force || psig !== panelSig) {
+                        panelSig = psig
+                        panel.setInnerHTML(panelHtml())
+                    }
                 }
                 else if (panel) {
                     panel.remove()
+                    panelSig = ""
                 }
             }
             catch (e) {
@@ -457,6 +414,124 @@ function init() {
                 searchTimer = null
                 drawSearch(false)
             }, delay)
+        }
+
+
+        // This function runs inside the page: clicks are handled right there (instant) and only the result is sent to the plugin
+        function saClient() {
+            var VERSION = "3"
+            if (window.__saClient === VERSION) return
+            if (typeof window.__saDispose === "function") { try { window.__saDispose() } catch (e) {} }
+            window.__saClient = VERSION
+            var counter = 0
+            function send(act, arg) {
+                var b = document.querySelector("[data-sa-bridge]")
+                if (!b) return
+                counter++
+                b.setAttribute("data-act", act)
+                b.setAttribute("data-arg", String(arg || ""))
+                b.setAttribute("data-seq", String(Date.now()) + "-" + counter)
+                b.click()
+            }
+            function closeMenus() {
+                Array.prototype.forEach.call(document.querySelectorAll("[data-sa-bar][data-open]"), function (e) { e.removeAttribute("data-open") })
+            }
+            function onClick(e) {
+                var t = e.target && e.target.closest ? e.target.closest("[data-sa-act]") : null
+                if (!t) {
+                    if (!(e.target && e.target.closest && e.target.closest("[data-sa-bar]"))) closeMenus()
+                    return
+                }
+                e.preventDefault()
+                e.stopPropagation()
+                var act = t.getAttribute("data-sa-act")
+                var arg = t.getAttribute("data-sa-arg") || ""
+                if (act === "menu") {
+                    var bar = t.closest("[data-sa-bar]")
+                    if (bar) { if (bar.hasAttribute("data-open")) bar.removeAttribute("data-open"); else bar.setAttribute("data-open", "") }
+                    return
+                }
+                if (act === "go") closeMenus()
+                if (act === "missed") t.classList.toggle("sa-on")
+                send(act, arg)
+            }
+            document.addEventListener("click", onClick, true)
+            // put the Missed sequels toggle in the same row as the Adult switch
+            function place() {
+                try {
+                    var box = document.querySelector("[data-advanced-search-options-content]")
+                    var w = document.querySelector("[data-sa-toggle-wrap]")
+                    var sw = box && box.querySelector("[role=switch]")
+                    if (!box || !w || !sw) return
+                    var cell = sw
+                    while (cell.parentElement && cell.parentElement !== box) cell = cell.parentElement
+                    var r = sw.getBoundingClientRect()
+                    if (r.width > 8 && r.height > 8) { w.style.setProperty("--sa-w", Math.round(r.width) + "px"); w.style.setProperty("--sa-h", Math.round(r.height) + "px") }
+                    if (cell === w || w.parentElement === cell) return
+                    cell.style.display = "flex"
+                    cell.style.alignItems = "center"
+                    cell.style.flexWrap = "nowrap"
+                    cell.style.columnGap = "1rem"
+                    cell.appendChild(w)
+                } catch (e) {}
+            }
+            var placeTimer = setInterval(place, 400)
+            window.__saDispose = function () { clearInterval(placeTimer); document.removeEventListener("click", onClick, true); window.__saClient = null }
+        }
+
+        let setupRunning = false
+        async function setup() {
+            if (setupRunning) return
+            setupRunning = true
+            try {
+                if (await ctx.dom.queryOne("[data-sa-bridge]")) return
+                const bridge = await ctx.dom.createElement("div")
+                bridge.setAttribute("data-sa-bridge", "")
+                bridge.setCssText("display:none")
+                ctx.dom.asElement(bridge.id).addEventListener("click", async () => {
+                    try {
+                        const el = await ctx.dom.queryOne("[data-sa-bridge]")
+                        if (!el) return
+                        const act = String(await el.getAttribute("data-act"))
+                        const arg = String(await el.getAttribute("data-arg"))
+                        handle(act, arg)
+                    }
+                    catch (e) {
+                        console.warn("sequel-alert: could not handle a click", e)
+                    }
+                })
+                const script = await ctx.dom.createElement("script")
+                script.setProperty("text", "(" + String(saClient) + ")()")
+            }
+            catch (e) {
+                console.warn("sequel-alert: setup failed", e)
+            }
+            finally {
+                setupRunning = false
+            }
+        }
+
+        function handle(act, arg) {
+            const id = Number(arg) || 0
+            if (act === "mute") {
+                if (muted[id]) delete muted[id]
+                else muted[id] = true
+                saveMuted()
+                lastSig = ""
+                scheduleBar(0, true)
+            }
+            else if (act === "go" || act === "open") {
+                ctx.screen.navigateTo("/entry", { id: String(id) })
+            }
+            else if (act === "missed") {
+                missedOn = !missedOn
+                if (missedOn) loadMissed(false)
+                toggleSig = ""
+                drawSearch(true)
+            }
+            else if (act === "refresh") {
+                loadMissed(true)
+            }
         }
 
         // ------------------------------------------------------------------ wiring
@@ -479,18 +554,18 @@ function init() {
             lastPath = e.pathname
             page.set({ pathname: e.pathname, id: Number(e.searchParams && e.searchParams.id) || 0 })
             if (e.pathname === "/entry") {
-                menuOpen = false
                 lastSig = ""
                 scheduleBar(300, true)
                 ctx.setTimeout(() => scheduleBar(0, true), 1500)
             }
             if (e.pathname === "/search") {
-                if (cameFrom !== "/search") missedOn = false
+                if (cameFrom !== "/search") { missedOn = false; toggleSig = ""; panelSig = "" }
                 scheduleSearch(400)
             }
         })
 
-        ctx.dom.onReady(() => {
+        ctx.dom.onReady(async () => {
+            await setup()
             observe()
             try {
                 const s = ctx.screen.state().get()
@@ -501,7 +576,8 @@ function init() {
             scheduleSearch(400)
         })
 
-        ctx.dom.onMainTabReady(() => {
+        ctx.dom.onMainTabReady(async () => {
+            await setup()
             rendering = false
             searchRendering = false
             lastSig = ""
