@@ -32,6 +32,16 @@ function init() {
             return String(text === undefined || text === null ? "" : text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;")
         }
 
+        // A page request can wait forever when the page is busy or reloading: never wait more than a few seconds for one
+        const TIMEOUT = { timeout: true }
+        function within(promise, ms) {
+            return new Promise((resolve) => {
+                let done = false
+                ctx.setTimeout(() => { if (!done) { done = true; resolve(TIMEOUT) } }, ms)
+                Promise.resolve(promise).then((v) => { if (!done) { done = true; resolve(v) } }, () => { if (!done) { done = true; resolve(null) } })
+            })
+        }
+
         // ------------------------------------------------------------------ your list
         function listEntry(id) {
             try {
@@ -180,7 +190,8 @@ function init() {
             rendering = true
             renderStarted = Date.now()
             try {
-                const row = await ctx.dom.queryOne(ROW)
+                const row = await within(ctx.dom.queryOne(ROW), 3000)
+                if (row === TIMEOUT) return
                 if (!row) {
                     // The page is still being built: look again shortly
                     if (rowTries < 25) {
@@ -192,7 +203,8 @@ function init() {
                 rowTries = 0
                 const s = snapshot(id)
                 const sig = JSON.stringify([s])
-                let bar = await ctx.dom.queryOne(BAR)
+                let bar = await within(ctx.dom.queryOne(BAR), 3000)
+                if (bar === TIMEOUT) return
                 if (bar && !force && sig === lastSig) return
                 lastSig = sig
                 if (!bar) {
@@ -301,45 +313,47 @@ function init() {
         const FORMAT_LABELS = { "TV": "TV", "Movie": "MOVIE", "ONA": "ONA", "OVA": "OVA", "TV Short": "TV_SHORT", "Special": "SPECIAL" }
         const SEASON_LABELS = { "Winter": "WINTER", "Spring": "SPRING", "Summer": "SUMMER", "Fall": "FALL" }
 
-        async function readParams() {
+        // The page script reads the filters straight from the page and keeps them in the bridge (see readUi in the page script)
+        function readUi() {
+            return within(ctx.dom.queryOne("[data-sa-bridge]"), 3000).then((b) => {
+                if (!b || b === TIMEOUT) return null
+                return within(b.getAttribute("data-ui"), 3000).then((raw) => {
+                    if (!raw || raw === TIMEOUT) return null
+                    try { return JSON.parse(String(raw)) } catch (e) { return null }
+                })
+            })
+        }
+
+        function parseParams(ui) {
             const p = { sort: "score", status: [], genres: [], format: null, season: null, year: null, score: null, title: "", adult: false }
-            try {
-                const box = await ctx.dom.queryOne("[data-advanced-search-options-container]", { withInnerHTML: true })
-                if (box && box.innerHTML) {
-                    box.innerHTML.replace(/>([^<>]+)</g, (all, t) => {
-                        t = String(t).replace(/&amp;/g, "&").replace(/&#x27;|&#39;/g, "'").trim()
-                        if (SORT_LABELS[t]) p.sort = SORT_LABELS[t]
-                        else if (STATUS_LABELS[t]) p.status.push(STATUS_LABELS[t])
-                        else if (FORMAT_LABELS[t]) p.format = FORMAT_LABELS[t]
-                        else if (SEASON_LABELS[t]) p.season = SEASON_LABELS[t]
-                        else if (/^\d{4}$/.test(t)) p.year = Number(t)
-                        else if (/^[1-9]$/.test(t)) p.score = Number(t) * 10
-                        else if (GENRES.indexOf(t) > -1 && p.genres.indexOf(t) < 0) p.genres.push(t)
-                        return all
-                    })
-                    const inputs = await box.query("input")
-                    for (let j = 0; j < inputs.length; j++) {
-                        if ((inputs[j].attributes || {}).placeholder === "Title") p.title = String((await inputs[j].getProperty("value")) || "").trim().toLowerCase()
-                    }
-                }
-                const sw = await ctx.dom.queryOne(OPTIONS + " [role=\"switch\"]")
-                p.adult = !!(sw && sw.attributes && sw.attributes["aria-checked"] === "true")
-            }
-            catch (e) {}
+            if (!ui) return p
+            ;(ui.texts || []).forEach((t) => {
+                t = String(t).trim()
+                if (SORT_LABELS[t]) p.sort = SORT_LABELS[t]
+                else if (STATUS_LABELS[t]) p.status.push(STATUS_LABELS[t])
+                else if (FORMAT_LABELS[t]) p.format = FORMAT_LABELS[t]
+                else if (SEASON_LABELS[t]) p.season = SEASON_LABELS[t]
+                else if (/^\d{4}$/.test(t)) p.year = Number(t)
+                else if (/^[1-9]$/.test(t)) p.score = Number(t) * 10
+                else if (GENRES.indexOf(t) > -1 && p.genres.indexOf(t) < 0) p.genres.push(t)
+            })
+            p.title = String(ui.title || "").trim().toLowerCase()
+            p.adult = !!ui.adult
             return p
         }
 
-        // The mode of "Exclude Anime on List" (its buttons are in the page, the active one is tinted)
-        async function readListMode() {
-            try {
-                const btns = await ctx.dom.query("[data-rw-search-control] button")
-                if (!btns || btns.length < 3) return "all"
-                const active = (el) => /97,\s*82,\s*223/.test(String((el.attributes && el.attributes.style) || ""))
-                if (active(btns[2])) return "only"
-                if (active(btns[1])) return "exclude"
-            }
-            catch (e) {}
-            return "all"
+        function filterText(p, mode) {
+            const parts = []
+            if (mode !== "all") parts.push(mode === "only" ? "only my list" : "excluding my list")
+            if (p.title) parts.push("title \"" + p.title + "\"")
+            if (p.status.length) parts.push("status " + p.status.join("/"))
+            if (p.format) parts.push("format " + p.format)
+            if (p.season) parts.push("season " + p.season)
+            if (p.year) parts.push("year " + p.year)
+            if (p.score) parts.push("score " + p.score + "+")
+            if (p.genres.length) parts.push("genres " + p.genres.join("/"))
+            if (p.adult) parts.push("adult only")
+            return parts.length ? parts.join(", ") : "none"
         }
 
         function visibleMissed() {
@@ -374,7 +388,7 @@ function init() {
             if (missedError) body = "<p class=\"sa-note\">Could not work them out: " + esc(missedError) + "</p>"
             else if (!missed) body = "<p class=\"sa-note\">Looking for the sequels you missed...</p>"
             else if (missed.length === 0) body = "<p class=\"sa-note\">No missed sequels: you watched every sequel of what you watched.</p>"
-            else if (list.length === 0) body = "<p class=\"sa-note\">None of your " + missed.length + " missed sequels match the filters above.</p>"
+            else if (list.length === 0) body = "<p class=\"sa-note\">None of your " + missed.length + " missed sequels match the filters above.<br><span class=\"sa-small\">Filters I read: " + esc(filterText(params || parseParams(null), listMode)) + "</span></p>"
             else {
                 body = "<div class=\"sa-grid\">" + list.map((m) => {
                     const meta = [capitalize(m.season) + (m.year ? " " + m.year : ""), FORMAT_TEXT[m.format] || m.format].filter((x) => x && String(x).trim()).join(" | ")
@@ -426,12 +440,14 @@ function init() {
             searchAgain = false
             searchStarted = Date.now()
             try {
-                const list = await ctx.dom.queryOne(LIST)
-                let panel = await ctx.dom.queryOne("[data-sa-panel]")
+                const list = await within(ctx.dom.queryOne(LIST), 3000)
+                let panel = await within(ctx.dom.queryOne("[data-sa-panel]"), 3000)
+                if (list === TIMEOUT || panel === TIMEOUT) return
                 if (missedOn && list) {
                     if (!missed && !missedError) loadMissed(false)
-                    listMode = await readListMode()
-                    params = await readParams()
+                    const ui = await readUi()
+                    listMode = ui && (ui.mode === "only" || ui.mode === "exclude") ? ui.mode : "all"
+                    params = parseParams(ui)
                     const psig = JSON.stringify([missed ? missed.length : -1, missedError, listMode, params])
                     if (!panel) {
                         panel = await ctx.dom.createElement("div")
@@ -470,7 +486,7 @@ function init() {
         // ------------------------------------------------------------------ the page script
         // This function runs inside the page: clicks are handled right there (instant) and only the result is sent to the plugin
         function saClient() {
-            var VERSION = "4"
+            var VERSION = "5"
             if (window.__saClient === VERSION) return
             if (typeof window.__saDispose === "function") { try { window.__saDispose() } catch (e) {} }
             window.__saClient = VERSION
@@ -559,16 +575,81 @@ function init() {
                     setChecked(copy, on)
                 } catch (e) {}
             }
-            var placeTimer = setInterval(place, 400)
+            // What the plugin needs to know about the filters, read from the real page and handed over through the bridge
+            function readUi() {
+                try {
+                    var box = document.querySelector("[data-advanced-search-options-container]")
+                    var bridge = document.querySelector("[data-sa-bridge]")
+                    if (!box || !bridge) return
+                    var texts = []
+                    var w = document.createTreeWalker(box, NodeFilter.SHOW_TEXT, null)
+                    var n
+                    while ((n = w.nextNode())) {
+                        var pe = n.parentElement
+                        if (pe && pe.closest("[data-sa-switch],[data-sa-cell],script,style")) continue
+                        var t = String(n.nodeValue || "").trim()
+                        if (t) texts.push(t)
+                    }
+                    var inp = box.querySelector("input[placeholder=\"Title\"]")
+                    var sw = box.querySelector("[role=switch]")
+                    var mode = "all"
+                    var btns = document.querySelectorAll("[data-rw-search-control] button")
+                    if (btns.length >= 3) {
+                        var act = function (b) { return /97,\s*82,\s*223/.test(getComputedStyle(b).backgroundColor) }
+                        if (act(btns[2])) mode = "only"
+                        else if (act(btns[1])) mode = "exclude"
+                    }
+                    var json = JSON.stringify({ texts: texts, title: inp ? inp.value : "", adult: !!(sw && sw.getAttribute("aria-checked") === "true"), mode: mode })
+                    if (bridge.getAttribute("data-ui") !== json) bridge.setAttribute("data-ui", json)
+                } catch (e) {}
+            }
+            // The copy sits exactly level with the Adult switch (same centre line for the switch and for the text)
+            function align() {
+                try {
+                    var box = document.querySelector("[data-advanced-search-options-content]")
+                    var mine = box && box.querySelector("[data-sa-switch]")
+                    var sw = box && box.querySelector("[role=switch]")
+                    if (!mine || !sw) return
+                    var mb = mine.querySelector("button"), ml = mine.querySelector("label")
+                    var oc = sw.closest(".UI-Switch__container") || sw.parentElement
+                    var ol = oc && oc.querySelector("label")
+                    var a = sw.getBoundingClientRect(), b = mb.getBoundingClientRect()
+                    if (!a.height || !b.height) return
+                    var dy = (a.top + a.height / 2) - (b.top + b.height / 2)
+                    if (Math.abs(dy) > 0.4) {
+                        var cur = parseFloat(mine.getAttribute("data-sa-dy") || "0") || 0
+                        cur += dy
+                        mine.setAttribute("data-sa-dy", String(cur))
+                        mine.style.position = "relative"
+                        mine.style.top = cur + "px"
+                    }
+                    if (ol && ml) {
+                        var o = ol.getBoundingClientRect(), m = ml.getBoundingClientRect()
+                        var dl = (a.top + a.height / 2 - (o.top + o.height / 2)) - (b.top + b.height / 2 - (m.top + m.height / 2))
+                        if (Math.abs(dl) > 0.4) {
+                            var cl = parseFloat(ml.getAttribute("data-sa-dl") || "0") || 0
+                            cl += -dl
+                            ml.setAttribute("data-sa-dl", String(cl))
+                            ml.style.position = "relative"
+                            ml.style.top = cl + "px"
+                        }
+                    }
+                } catch (e) {}
+            }
+            function tick() { place(); align(); readUi() }
+            var placeTimer = setInterval(tick, 400)
             window.__saDispose = function () { clearInterval(placeTimer); document.removeEventListener("click", onClick, true); window.__saClient = null }
         }
 
         let setupRunning = false
+        let setupStarted = 0
         async function setup() {
+            if (setupRunning && Date.now() - setupStarted > 10000) setupRunning = false
             if (setupRunning) return
             setupRunning = true
+            setupStarted = Date.now()
             try {
-                if (await ctx.dom.queryOne("[data-sa-bridge]")) return
+                if (await within(ctx.dom.queryOne("[data-sa-bridge]"), 4000)) return // there, or the page is too busy to answer: try again later
                 const bridge = await ctx.dom.createElement("div")
                 bridge.setAttribute("data-sa-bridge", "")
                 bridge.setCssText("display:none")
@@ -670,6 +751,24 @@ function init() {
             scheduleBar(300, true)
             scheduleSearch(400)
         })
+
+        // Heal by itself: if the page lost the bridge (reload, reconnect) or a request got stuck, set everything up again
+        ctx.setInterval(async () => {
+            try {
+                if (rendering && Date.now() - renderStarted > 5000) rendering = false
+                if (searchRendering && Date.now() - searchStarted > 5000) searchRendering = false
+                const b = await within(ctx.dom.queryOne("[data-sa-bridge]"), 4000)
+                if (b !== TIMEOUT && !b) {
+                    await setup()
+                    observe()
+                    lastSig = ""
+                    panelSig = ""
+                    if (currentId()) scheduleBar(200, true)
+                    if (page.get().pathname === "/search") scheduleSearch(200)
+                }
+            }
+            catch (e) {}
+        }, 6000)
 
         // Keep the flashing up to date when your list changes
         ctx.setInterval(() => {
