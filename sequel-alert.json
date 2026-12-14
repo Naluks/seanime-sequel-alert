@@ -1,7 +1,7 @@
 {
   "id": "sequel-alert",
   "name": "Sequel Alert",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "manifestURI": "https://raw.githubusercontent.com/Naluks/seanime-sequel-alert/main/sequel-alert.json",
   "language": "javascript",
   "type": "plugin",
@@ -21,13 +21,6 @@
         "anilist"
       ],
       "allow": {
-        "networkAccess": {
-          "allowedDomains": [
-            "http://127.0.0.1",
-            "http://localhost"
-          ],
-          "reasoning": "Asks this Seanime server for the list of sequels you have not added (/api/v1/anilist/list-missed-sequels)."
-        },
         "unsafeFlags": [
           {
             "flag": "dom-script-manipulation",

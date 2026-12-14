@@ -27,3 +27,4 @@ Then reload the page (Ctrl+R) and grant the permissions.
 
 - 1.0.1: The button shows "Checking..." until AniList answers, retries faster, and no longer stays blank.
 - 1.1.0: Clicks are handled inside the page, so the Sequel button and the Missed sequels toggle react on the first click (needs the script permission, re-grant after updating). Missed sequels looks like the Adult switch and sits in the same row; it notices "Only my list" from Exclude Anime on List.
+- 1.2.0: Missed sequels now lists every sequel of anime you watched that you have not watched yet, released or not, even if it is on your list. It follows the native Search filters and the Exclude Anime on List buttons. The switch is a copy of the Adult switch, in the same row. No AniList request is made (it uses the collection Seanime already has).

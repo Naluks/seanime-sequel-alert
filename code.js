@@ -4,7 +4,7 @@
 
 // Sequel Alert for Seanime
 // A Sequel / Prequel button on the anime page that flashes when you finish an anime and have not watched
-// its direct sequel or prequel, plus a "Missed sequels" toggle on the Search page.
+// its direct sequel or prequel, plus a "Missed sequels" switch on the Search page.
 
 function init() {
     $ui.register((ctx) => {
@@ -227,85 +227,162 @@ function init() {
 
         // ------------------------------------------------------------------ missed sequels on the Search page
         let missedOn = false
-        let missed = null // null = not loaded yet
+        let missed = null // null = not computed yet
         let missedError = ""
-        let missedLoading = false
         let missedAt = 0
-        let apiBaseUrl = ""
+        let listMode = "all" // the mode of the "Exclude Anime on List" plugin
+        let params = null // the filters of the Search page
 
-        function getBase() {
-            if (apiBaseUrl) return Promise.resolve(apiBaseUrl)
-            return ctx.dom.queryOne("html").then((html) => (html ? html.getProperty("baseURI") : ""), () => "").then((uri) => {
-                const m = /^https?:\/\/([^\/:]+)(?::(\d+))?/.exec(String(uri || ""))
-                apiBaseUrl = "http://127.0.0.1:" + (m && m[2] ? m[2] : "43211")
-                return apiBaseUrl
+        const WATCHED_STATUS = { COMPLETED: 1, CURRENT: 1, REPEATING: 1 }
+
+        // Every sequel of an anime you watched that you have not watched yourself, released or not, on your list or not
+        function computeMissed() {
+            const col = $anilist.getAnimeCollectionWithRelations()
+            const lists = (col && col.MediaListCollection && col.MediaListCollection.lists) || []
+            const entries = []
+            const info = {}
+            lists.forEach((l) => ((l && l.entries) || []).forEach((e) => {
+                if (e && e.media) {
+                    entries.push(e)
+                    info[Number(e.media.id)] = { st: String(e.status || ""), pr: Number(e.progress) || 0 }
+                }
+            }))
+            const isWatched = (i) => !!i && (i.pr > 0 || !!WATCHED_STATUS[i.st])
+            const out = {}
+            entries.forEach((e) => {
+                if (!isWatched(info[Number(e.media.id)])) return
+                const edges = (e.media.relations && e.media.relations.edges) || []
+                edges.forEach((edge) => {
+                    const n = edge && edge.node
+                    if (!n || String(edge.relationType || "") !== "SEQUEL" || !n.id) return
+                    const id = Number(n.id)
+                    if (out[id] || String(n.format || "") === "MUSIC") return
+                    const mine = info[id]
+                    if (isWatched(mine)) return
+                    const t = n.title || {}
+                    out[id] = {
+                        id: id,
+                        title: String(t.userPreferred || t.romaji || t.english || "Anime " + id),
+                        cover: String((n.coverImage && (n.coverImage.large || n.coverImage.medium)) || ""),
+                        format: String(n.format || ""),
+                        status: String(n.status || ""),
+                        season: String(n.season || ""),
+                        year: Number(n.seasonYear || (n.startDate && n.startDate.year) || 0),
+                        date: n.startDate && n.startDate.year ? Number(n.startDate.year) * 10000 + (Number(n.startDate.month) || 0) * 100 + (Number(n.startDate.day) || 0) : 0,
+                        genres: (n.genres || []).map(String),
+                        score: Number(n.meanScore) || 0,
+                        episodes: Number(n.episodes) || 0,
+                        adult: !!n.isAdult,
+                        mine: mine ? mine.st : "",
+                    }
+                })
             })
+            return Object.keys(out).map((k) => out[k])
         }
 
         function loadMissed(force) {
-            if (missedLoading) return
-            if (!force && missed && Date.now() - missedAt < 10 * 60 * 1000) return
-            missedLoading = true
+            if (!force && missed && Date.now() - missedAt < 5 * 60 * 1000) return
             missedError = ""
-            drawSearch(true)
-            const timeout = new Promise((resolve, reject) => ctx.setTimeout(() => reject(new Error("took longer than 60s")), 60000))
-            Promise.race([
-                getBase().then((base) => ctx.fetch(base + "/api/v1/anilist/list-missed-sequels")).then((res) => {
-                    if (res && res.ok === false) throw new Error("HTTP " + res.status)
-                    return res.json()
-                }),
-                timeout,
-            ]).then((json) => {
-                const list = json && json.data ? json.data : json
-                if (!list || typeof list.length !== "number") throw new Error("unexpected answer from the server")
-                missed = []
-                for (let i = 0; i < list.length; i++) {
-                    const m = list[i]
-                    if (!m || !m.id) continue
-                    missed.push({
-                        id: m.id,
-                        title: String((m.title && (m.title.userPreferred || m.title.romaji || m.title.english)) || "Anime " + m.id),
-                        cover: String((m.coverImage && (m.coverImage.large || m.coverImage.extraLarge || m.coverImage.medium)) || ""),
-                        format: String(m.format || ""),
-                        status: String(m.status || ""),
-                        season: String(m.season || ""),
-                        year: m.seasonYear || (m.startDate && m.startDate.year) || 0,
-                        score: m.meanScore || 0,
-                    })
-                }
+            try {
+                if (force) { try { $anilist.refreshAnimeCollection() } catch (e) {} }
+                missed = computeMissed()
                 missedAt = Date.now()
-            }).then(null, (err) => {
+            }
+            catch (err) {
                 missedError = String(err && err.message ? err.message : err)
-                console.warn("sequel-alert: could not load the missed sequels", err)
-            }).then(() => {
-                missedLoading = false
-                drawSearch(true)
-            })
+                console.warn("sequel-alert: could not work out the missed sequels", err)
+            }
         }
 
-        const SEARCH_CSS = "<style>"
-            + ".sa-tg{display:inline-flex;align-items:center;gap:.5rem;cursor:pointer;user-select:none;font-size:.875rem;font-weight:500;color:#e4e4e7;white-space:nowrap}"
-            + ".sa-track{flex:none;width:var(--sa-w,2.5rem);height:var(--sa-h,1.5rem);border-radius:9999px;background:#52525b;position:relative;transition:background .15s}"
-            + ".sa-track::after{content:'';position:absolute;top:2px;left:2px;height:calc(100% - 4px);aspect-ratio:1;border-radius:9999px;background:#fff;transition:transform .15s}"
-            + ".sa-tg.sa-on .sa-track{background:#6152df}.sa-tg.sa-on .sa-track::after{left:calc(100% - 2px);transform:translateX(-100%)}"
-            + "</style>"
+        // ---- the filters of Search page (read from the page, like the Exclude Anime on List plugin does)
+        const GENRES = ["Action", "Adventure", "Comedy", "Drama", "Ecchi", "Fantasy", "Horror", "Mahou Shoujo", "Mecha", "Music", "Mystery", "Psychological", "Romance", "Sci-Fi", "Slice of Life", "Sports", "Supernatural", "Thriller"]
+        const SORT_LABELS = { "Trending": "date", "Release date": "date", "Highest score": "score", "Most popular": "date", "Number of episodes": "eps" }
+        const STATUS_LABELS = { "Finished": "FINISHED", "Releasing": "RELEASING", "Upcoming": "NOT_YET_RELEASED", "Hiatus": "HIATUS", "Cancelled": "CANCELLED" }
+        const FORMAT_LABELS = { "TV": "TV", "Movie": "MOVIE", "ONA": "ONA", "OVA": "OVA", "TV Short": "TV_SHORT", "Special": "SPECIAL" }
+        const SEASON_LABELS = { "Winter": "WINTER", "Spring": "SPRING", "Summer": "SUMMER", "Fall": "FALL" }
 
-        function toggleHtml() {
-            return SEARCH_CSS + "<div class=\"sa-tg" + (missedOn ? " sa-on" : "") + "\" data-sa-act=\"missed\" title=\"Show the sequels of anime you watched that are not on your list\"><span class=\"sa-track\"></span><span>Missed sequels</span></div>"
+        async function readParams() {
+            const p = { sort: "score", status: [], genres: [], format: null, season: null, year: null, score: null, title: "", adult: false }
+            try {
+                const box = await ctx.dom.queryOne("[data-advanced-search-options-container]", { withInnerHTML: true })
+                if (box && box.innerHTML) {
+                    box.innerHTML.replace(/>([^<>]+)</g, (all, t) => {
+                        t = String(t).replace(/&amp;/g, "&").replace(/&#x27;|&#39;/g, "'").trim()
+                        if (SORT_LABELS[t]) p.sort = SORT_LABELS[t]
+                        else if (STATUS_LABELS[t]) p.status.push(STATUS_LABELS[t])
+                        else if (FORMAT_LABELS[t]) p.format = FORMAT_LABELS[t]
+                        else if (SEASON_LABELS[t]) p.season = SEASON_LABELS[t]
+                        else if (/^\d{4}$/.test(t)) p.year = Number(t)
+                        else if (/^[1-9]$/.test(t)) p.score = Number(t) * 10
+                        else if (GENRES.indexOf(t) > -1 && p.genres.indexOf(t) < 0) p.genres.push(t)
+                        return all
+                    })
+                    const inputs = await box.query("input")
+                    for (let j = 0; j < inputs.length; j++) {
+                        if ((inputs[j].attributes || {}).placeholder === "Title") p.title = String((await inputs[j].getProperty("value")) || "").trim().toLowerCase()
+                    }
+                }
+                const sw = await ctx.dom.queryOne(OPTIONS + " [role=\"switch\"]")
+                p.adult = !!(sw && sw.attributes && sw.attributes["aria-checked"] === "true")
+            }
+            catch (e) {}
+            return p
+        }
+
+        // The mode of "Exclude Anime on List" (its buttons are in the page, the active one is tinted)
+        async function readListMode() {
+            try {
+                const btns = await ctx.dom.query("[data-rw-search-control] button")
+                if (!btns || btns.length < 3) return "all"
+                const active = (el) => /97,\s*82,\s*223/.test(String((el.attributes && el.attributes.style) || ""))
+                if (active(btns[2])) return "only"
+                if (active(btns[1])) return "exclude"
+            }
+            catch (e) {}
+            return "all"
+        }
+
+        function visibleMissed() {
+            const p = params || { sort: "score", status: [], genres: [], format: null, season: null, year: null, score: null, title: "", adult: false }
+            const list = (missed || []).filter((m) => {
+                if (listMode === "exclude" && m.mine) return false
+                if (listMode === "only" && !m.mine) return false
+                if (p.title && m.title.toLowerCase().indexOf(p.title) < 0) return false
+                if (p.status.length && p.status.indexOf(m.status) < 0) return false
+                if (p.format && m.format !== p.format) return false
+                if (p.season && m.season !== p.season) return false
+                if (p.year && m.year !== p.year) return false
+                if (p.score && m.score < p.score) return false
+                if (p.genres.length && !p.genres.some((g) => m.genres.indexOf(g) > -1)) return false
+                if (p.adult !== m.adult) return false
+                return true
+            })
+            if (p.sort === "score") list.sort((a, b) => b.score - a.score)
+            else if (p.sort === "eps") list.sort((a, b) => b.episodes - a.episodes)
+            else list.sort((a, b) => b.date - a.date)
+            return list
+        }
+
+        function capitalize(s) {
+            s = String(s || "").toLowerCase()
+            return s ? s.charAt(0).toUpperCase() + s.slice(1) : ""
         }
 
         function panelHtml() {
+            const list = visibleMissed()
             let body
-            if (listMode === "only") body = "<p class=\"sa-note\">\"Only my list\" is on (Exclude Anime on List), and missed sequels are by definition not on your list. Switch it to \"Show all\" or \"Exclude my list\".</p>"
-            else if (missedLoading && !missed) body = "<p class=\"sa-note\">Looking for the sequels you missed... this can take a moment the first time.</p>"
-            else if (missedError && !missed) body = "<p class=\"sa-note\">Could not load them: " + esc(missedError) + "</p>"
-            else if (missed && missed.length === 0) body = "<p class=\"sa-note\">No missed sequels: every direct sequel of what you watched is already on your list.</p>"
+            if (missedError) body = "<p class=\"sa-note\">Could not work them out: " + esc(missedError) + "</p>"
+            else if (!missed) body = "<p class=\"sa-note\">Looking for the sequels you missed...</p>"
+            else if (missed.length === 0) body = "<p class=\"sa-note\">No missed sequels: you watched every sequel of what you watched.</p>"
+            else if (list.length === 0) body = "<p class=\"sa-note\">None of your " + missed.length + " missed sequels match the filters above.</p>"
             else {
-                body = "<div class=\"sa-grid\">" + (missed || []).map((m) => {
+                body = "<div class=\"sa-grid\">" + list.map((m) => {
                     const meta = [capitalize(m.season) + (m.year ? " " + m.year : ""), FORMAT_TEXT[m.format] || m.format].filter((x) => x && String(x).trim()).join(" | ")
                     const cover = m.cover ? "<img src=\"" + esc(m.cover) + "\" alt=\"\" loading=\"lazy\">" : ""
                     return "<div class=\"sa-card\" data-sa-act=\"open\" data-sa-arg=\"" + m.id + "\"><div class=\"sa-cv\">" + cover
                         + (m.status === "RELEASING" || m.status === "NOT_YET_RELEASED" ? "<span class=\"sa-pill\">" + (STATUS_TEXT[m.status] || m.status) + "</span>" : "")
+                        + (m.mine ? "<span class=\"sa-mine\">" + esc(LIST_TEXT[m.mine] || m.mine) + "</span>" : "")
+                        + (m.score ? "<span class=\"sa-sc\">" + m.score + "%</span>" : "")
                         + "</div><div class=\"sa-ct\">" + esc(m.title) + "</div><div class=\"sa-cs\">" + esc(meta) + "</div></div>"
                 }).join("") + "</div>"
             }
@@ -319,37 +396,27 @@ function init() {
                 + ".sa-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(10.5rem,1fr));gap:1rem}"
                 + ".sa-card{cursor:pointer}.sa-cv{position:relative;aspect-ratio:6/8;border-radius:.5rem;overflow:hidden;background:#161616}.sa-cv img{width:100%;height:100%;object-fit:cover;transition:transform .25s}.sa-card:hover img{transform:scale(1.07)}"
                 + ".sa-pill{position:absolute;left:.4rem;top:.4rem;font-size:.7rem;font-weight:700;padding:.15rem .45rem;border-radius:.4rem;background:rgba(97,82,223,.9);color:#fff}"
+                + ".sa-mine{position:absolute;left:0;right:0;bottom:0;text-align:center;font-size:.7rem;font-weight:700;padding:.2rem;background:rgba(22,163,74,.92);color:#fff}"
+                + ".sa-sc{position:absolute;right:.4rem;top:.4rem;font-size:.7rem;font-weight:700;padding:.1rem .4rem;border-radius:.4rem;background:rgba(0,0,0,.7);color:#fff}"
                 + ".sa-ct{margin-top:.5rem;font-size:.9rem;font-weight:600;line-height:1.25;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;color:#fff}"
                 + ".sa-cs{font-size:.75rem;color:rgba(255,255,255,.6);margin-top:.1rem}"
                 + "</style>"
-                + "<div class=\"sa-head\"><h3>Missed sequels" + (missed && listMode !== "only" ? " <span class=\"sa-small\">" + missed.length + "</span>" : "") + "</h3>"
+                + "<div class=\"sa-head\"><h3>Missed sequels" + (missed ? " <span class=\"sa-small\">" + list.length + (list.length !== missed.length ? " of " + missed.length : "") + "</span>" : "") + "</h3>"
                 + "<div class=\"sa-refresh\" data-sa-act=\"refresh\">Refresh</div></div>" + body
-        }
-
-        function capitalize(s) {
-            s = String(s || "").toLowerCase()
-            return s ? s.charAt(0).toUpperCase() + s.slice(1) : ""
-        }
-
-        // The mode of the "Exclude Anime on List" plugin (its buttons are in the page; the active one is tinted)
-        let listMode = "all"
-        async function readListMode() {
-            try {
-                const btns = await ctx.dom.query("[data-rw-search-control] button")
-                if (!btns || btns.length < 3) return "all"
-                const active = (el) => /97,\s*82,\s*223/.test(String((el.attributes && el.attributes.style) || ""))
-                if (active(btns[2])) return "only"
-                if (active(btns[1])) return "exclude"
-            }
-            catch (e) {}
-            return "all"
         }
 
         let searchRendering = false
         let searchAgain = false
         let searchStarted = 0
-        let toggleSig = ""
         let panelSig = ""
+
+        async function setMissedFlag() {
+            try {
+                const bridge = await ctx.dom.queryOne("[data-sa-bridge]")
+                if (bridge) bridge.setAttribute("data-missed", missedOn ? "1" : "")
+            }
+            catch (e) {}
+        }
 
         async function drawSearch(force) {
             if (page.get().pathname !== "/search") return
@@ -359,29 +426,13 @@ function init() {
             searchAgain = false
             searchStarted = Date.now()
             try {
-                // the toggle goes next to the Adult switch, on the same row
-                let wrap = await ctx.dom.queryOne("[data-sa-toggle-wrap]")
-                if (!wrap) {
-                    const box = await ctx.dom.queryOne(OPTIONS)
-                    if (!box) return
-                    wrap = await ctx.dom.createElement("div")
-                    wrap.setAttribute("data-sa-toggle-wrap", "")
-                    wrap.setCssText("display:flex;align-items:center")
-                    // the page script moves it next to the Adult switch (same row)
-                    box.append(wrap)
-                    toggleSig = ""
-                }
-                const mode = await readListMode()
-                const tsig = String(missedOn)
-                if (force || tsig !== toggleSig) {
-                    toggleSig = tsig
-                    wrap.setInnerHTML(toggleHtml())
-                }
                 const list = await ctx.dom.queryOne(LIST)
                 let panel = await ctx.dom.queryOne("[data-sa-panel]")
                 if (missedOn && list) {
-                    listMode = mode
-                    const psig = JSON.stringify([missed, missedError, missedLoading, listMode])
+                    if (!missed && !missedError) loadMissed(false)
+                    listMode = await readListMode()
+                    params = await readParams()
+                    const psig = JSON.stringify([missed ? missed.length : -1, missedError, listMode, params])
                     if (!panel) {
                         panel = await ctx.dom.createElement("div")
                         panel.setAttribute("data-sa-panel", "")
@@ -399,7 +450,7 @@ function init() {
                 }
             }
             catch (e) {
-                console.warn("sequel-alert: could not draw the Search page toggle", e)
+                console.warn("sequel-alert: could not draw the missed sequels", e)
             }
             finally {
                 searchRendering = false
@@ -416,10 +467,10 @@ function init() {
             }, delay)
         }
 
-
+        // ------------------------------------------------------------------ the page script
         // This function runs inside the page: clicks are handled right there (instant) and only the result is sent to the plugin
         function saClient() {
-            var VERSION = "3"
+            var VERSION = "4"
             if (window.__saClient === VERSION) return
             if (typeof window.__saDispose === "function") { try { window.__saDispose() } catch (e) {} }
             window.__saClient = VERSION
@@ -435,6 +486,13 @@ function init() {
             }
             function closeMenus() {
                 Array.prototype.forEach.call(document.querySelectorAll("[data-sa-bar][data-open]"), function (e) { e.removeAttribute("data-open") })
+            }
+            function setChecked(c, on) {
+                var st = on ? "checked" : "unchecked"
+                Array.prototype.forEach.call(c.querySelectorAll("[data-state]"), function (e) { e.setAttribute("data-state", st) })
+                var btn = c.querySelector("button")
+                if (btn) btn.setAttribute("aria-checked", on ? "true" : "false")
+                c.setAttribute("data-sa-on", on ? "1" : "")
             }
             function onClick(e) {
                 var t = e.target && e.target.closest ? e.target.closest("[data-sa-act]") : null
@@ -452,27 +510,53 @@ function init() {
                     return
                 }
                 if (act === "go") closeMenus()
-                if (act === "missed") t.classList.toggle("sa-on")
+                if (act === "missed") setChecked(t, !t.getAttribute("data-sa-on"))
                 send(act, arg)
             }
             document.addEventListener("click", onClick, true)
-            // put the Missed sequels toggle in the same row as the Adult switch
+
+            // The "Missed sequels" switch is a copy of the Adult switch, placed in the same row
             function place() {
                 try {
                     var box = document.querySelector("[data-advanced-search-options-content]")
-                    var w = document.querySelector("[data-sa-toggle-wrap]")
-                    var sw = box && box.querySelector("[role=switch]")
-                    if (!box || !w || !sw) return
-                    var cell = sw
-                    while (cell.parentElement && cell.parentElement !== box) cell = cell.parentElement
-                    var r = sw.getBoundingClientRect()
-                    if (r.width > 8 && r.height > 8) { w.style.setProperty("--sa-w", Math.round(r.width) + "px"); w.style.setProperty("--sa-h", Math.round(r.height) + "px") }
-                    if (cell === w || w.parentElement === cell) return
-                    cell.style.display = "flex"
-                    cell.style.alignItems = "center"
-                    cell.style.flexWrap = "nowrap"
-                    cell.style.columnGap = "1rem"
-                    cell.appendChild(w)
+                    if (!box) return
+                    var bridge = document.querySelector("[data-sa-bridge]")
+                    var on = !!(bridge && bridge.getAttribute("data-missed"))
+                    var mine = box.querySelector("[data-sa-switch]")
+                    if (mine) { if (!!mine.getAttribute("data-sa-on") !== on) setChecked(mine, on); return }
+                    var sw = box.querySelector("[role=switch]")
+                    var cell, copy
+                    if (!sw) {
+                        // No Adult switch (adult content is off): build the same switch by hand, in its own cell
+                        cell = document.createElement("div")
+                        cell.setAttribute("data-sa-cell", "")
+                        box.appendChild(cell)
+                        cell.innerHTML = "<div class=\"UI-Switch__container inline-flex gap-2 items-center\"><button type=\"button\" class=\"UI-Switch__root peer inline-flex shrink-0 cursor-pointer items-center rounded-full border transition-colors data-[state=unchecked]:bg-gray-900 data-[state=checked]:bg-brand h-[1.3rem] w-9\" data-state=\"unchecked\"><span class=\"UI-Switch__thumb pointer-events-none block rounded-full data-[state=checked]:bg-white shadow-lg ring-0 transition-transform data-[state=unchecked]:translate-x-[0.15rem] data-[state=unchecked]:bg-white/50 h-4 w-4 data-[state=checked]:translate-x-[1.05rem]\" data-state=\"unchecked\"></span></button><div class=\"flex items-center gap-1\"><label class=\"UI-Switch__label relative font-normal text-sm cursor-pointer select-none\">Missed sequels</label></div></div>"
+                        copy = cell.firstChild
+                    }
+                    else {
+                        cell = sw
+                        while (cell.parentElement && cell.parentElement !== box) cell = cell.parentElement
+                        copy = (sw.closest(".UI-Switch__container") || sw.parentElement).cloneNode(true)
+                    }
+                    copy.setAttribute("data-sa-switch", "")
+                    copy.setAttribute("data-sa-act", "missed")
+                    copy.setAttribute("title", "Every sequel of the anime you watched that you have not watched yet, released or not")
+                    Array.prototype.forEach.call(copy.querySelectorAll("[id]"), function (e) { e.removeAttribute("id") })
+                    Array.prototype.forEach.call(copy.querySelectorAll("[for]"), function (e) { e.removeAttribute("for") })
+                    Array.prototype.forEach.call(copy.querySelectorAll("input,[role]"), function (e) { if (e.tagName === "INPUT") e.remove(); else e.removeAttribute("role") })
+                    var label = copy.querySelector("label")
+                    if (label) label.textContent = "Missed sequels"
+                    if (cell.hasAttribute("data-sa-cell")) { /* already inside */ }
+                    else {
+                        cell.style.display = "flex"
+                        cell.style.alignItems = "center"
+                        cell.style.flexWrap = "nowrap"
+                        cell.style.columnGap = "1rem"
+                        cell.style.width = "fit-content"
+                        cell.appendChild(copy)
+                    }
+                    setChecked(copy, on)
                 } catch (e) {}
             }
             var placeTimer = setInterval(place, 400)
@@ -525,12 +609,13 @@ function init() {
             }
             else if (act === "missed") {
                 missedOn = !missedOn
-                if (missedOn) loadMissed(false)
-                toggleSig = ""
-                drawSearch(true)
+                setMissedFlag()
+                panelSig = ""
+                ctx.setTimeout(() => drawSearch(true), 30)
             }
             else if (act === "refresh") {
                 loadMissed(true)
+                drawSearch(true)
             }
         }
 
@@ -559,7 +644,7 @@ function init() {
                 ctx.setTimeout(() => scheduleBar(0, true), 1500)
             }
             if (e.pathname === "/search") {
-                if (cameFrom !== "/search") { missedOn = false; toggleSig = ""; panelSig = "" }
+                if (cameFrom !== "/search") { missedOn = false; panelSig = ""; setMissedFlag() }
                 scheduleSearch(400)
             }
         })
@@ -589,6 +674,7 @@ function init() {
         // Keep the flashing up to date when your list changes
         ctx.setInterval(() => {
             if (currentId()) scheduleBar(0, false)
-        }, 4000)
+            if (missedOn && page.get().pathname === "/search") scheduleSearch(0)
+        }, 1500)
     })
 }
