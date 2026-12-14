@@ -1,30 +1,88 @@
 # Sequel Alert
 
-A Seanime plugin that warns you about the direct sequel or prequel of an anime you finished.
+> Never forget to watch the next season.
 
-## Anime page
-- A **Sequel / Prequel** button is always on the anime page (next to the Download button).
-- It **flashes** only when you have **completed** that anime and its direct sequel or prequel is not watched yet. Releasing and not-yet-released ones count.
-- It stops flashing when you watch that season, or when you open the button and click **Stop button flashing for this anime**. Use **Flash again for this anime** to undo it.
-- Click the button to see the related anime and open any of them. Only direct sequels and prequels are checked (use AniList Watch Order for the full tree).
+Sequel Alert watches the direct sequels and prequels of what you finish. A button on every anime page flashes when a sequel is waiting, and a **Missed sequels** switch on the Search page lists every sequel you have not watched yet.
 
-## Search page: Missed sequels
-- A **Missed sequels** toggle sits right after the Adult toggle.
-- When on, the results show the sequels of anime you watched that are not on your list yet (Seanime's own missed sequels list, cached for a while by Seanime).
-- Pairs well with **Exclude Anime on List**: the toggle only replaces the results area while it is on and puts everything back when off.
+## Features
 
-## Install
-Add the manifest URL in Seanime > Extensions:
-`https://raw.githubusercontent.com/Naluks/seanime-sequel-alert/main/sequel-alert.json`
-Then reload the page (Ctrl+R) and grant the permissions.
+### On the anime page
+- A **Sequel / Prequel** button sits next to the Download button. It shows *Checking...* while AniList answers, then *Sequel*, *Prequel*, *Sequel / Prequel* or *No sequel*.
+- It **flashes** when you **completed** the anime and its direct sequel or prequel is not watched yet. Airing and not-yet-released seasons count.
+- Click it to see the related anime and open any of them. Use **Stop button flashing for this anime** (and **Flash again**) to mute one anime.
+- It stops flashing by itself once you watch that season.
+
+### On the Search page: Missed sequels
+- A **Missed sequels** switch appears next to the Adult switch, in the same style.
+- When it is on, the results show **every sequel of an anime you watched that you have not watched yourself**: released or not, on your list or not.
+- It follows Seanime's own filters (title, genres, format, season, year, status, score, sort, Adult).
+- It works with **Exclude Anime on List**: *Exclude my list* shows only the ones not on your list, *Only my list* shows the ones already on your list (for example in Planning).
+- A **Refresh** button recomputes the list. No extra AniList request is needed: it uses the list Seanime already holds.
+
+## Requirements
+
+- **Seanime 3.x** with plugin support (developed and tested on 3.10).
+- An **AniList account** logged in to Seanime.
+
+## Recommended companions
+
+- [Exclude Anime on List](https://github.com/Naluks/Remove-anime-already-on-list): its *Show all / Exclude my list / Only my list* buttons control which missed sequels are shown.
+- [Hover Redesign](https://github.com/Naluks/seanime-hover-redesign) for nicer hover cards.
+
+## Installation
+
+1. In Seanime, open **Extensions**.
+2. Click **Add extension** and paste this manifest URL:
+
+   ```
+   https://raw.githubusercontent.com/Naluks/seanime-sequel-alert/main/sequel-alert.json
+   ```
+
+3. Click **Find**, then **Install**.
+4. Open the plugin's permission prompt and **grant every permission** it lists (see [Permissions](#permissions) for why each one is needed).
+5. Reload the page (**Ctrl+R**) so the plugin starts.
+
+**Updating:** Seanime may not update plugins that use the script permission by itself. If a new version is not picked up, remove the plugin and add it again with the same URL, then reload and grant the permissions again.
 
 ## Permissions
-- storage: remembers which anime you muted
-- anilist: reads your list and the relations of each anime
-- network (127.0.0.1 / localhost only): asks your own Seanime for the missed sequels
+
+| Permission | Why it is needed |
+| --- | --- |
+| `storage` | Remembers which anime you muted. |
+| `anilist` | Reads your list and the relations (sequels, prequels) of each anime. |
+| `dom-script-manipulation` (unsafe flag) | Runs a small script inside Seanime's page. This is how the plugin adds buttons and handles clicks instantly. Seanime shows a warning for this flag and turns off auto-update for the plugin. |
+
+## How to use it
+
+1. Open an anime page and look at the **Sequel** button.
+2. Open **Search**, scroll to the bottom of the filters and switch **Missed sequels** on.
+3. Change any filter, or use the Exclude Anime on List buttons, and the results follow.
+
+## Good to know
+
+- Only **direct** sequels and prequels are checked. For a full watch order use a tool such as AniList Watch Order.
+- The tags filter of the Search page is not applied to missed sequels, and *Trending* / *Most popular* sort by release date.
+- The first computation can take a moment on a very large list.
 
 ## Changelog
 
-- 1.0.1: The button shows "Checking..." until AniList answers, retries faster, and no longer stays blank.
-- 1.1.0: Clicks are handled inside the page, so the Sequel button and the Missed sequels toggle react on the first click (needs the script permission, re-grant after updating). Missed sequels looks like the Adult switch and sits in the same row; it notices "Only my list" from Exclude Anime on List.
-- 1.2.0: Missed sequels now lists every sequel of anime you watched that you have not watched yet, released or not, even if it is on your list. It follows the native Search filters and the Exclude Anime on List buttons. The switch is a copy of the Adult switch, in the same row. No AniList request is made (it uses the collection Seanime already has).
+- **1.2.0** - Missed sequels lists every unwatched sequel (released or not, listed or not), follows the native filters and Exclude Anime on List. Adult-style switch.
+- **1.1.0** - Clicks are handled inside the page so everything reacts on the first click.
+- **1.0.1** - "Checking..." state and faster retries.
+- **1.0.0** - First release.
+
+## More plugins by Naluks
+
+| Plugin | What it does |
+| --- | --- |
+| [Entry Page Tools](https://github.com/Naluks/seanime-entry-page-tools) | Watch/Continue button, AniList editor, episode tools and skip buttons on every anime page |
+| [Planning Watch](https://github.com/Naluks/seanime-planning-watch) | A page that reminds you what to start and what to resume |
+| [Studio Follow](https://github.com/Naluks/seanime-studio-follow) | Follow studios and staff, browse everything they made |
+| [For You](https://github.com/Naluks/seanime-for-you) | Personal recommendations from your highest rated anime |
+| [Check Watched Episodes](https://github.com/Naluks/check-watched-episodes) | Green "Watched" marks on the episodes you finished |
+| [Exclude Anime on List](https://github.com/Naluks/Remove-anime-already-on-list) | Hide anime you already have from Home carousels |
+| [Recently Watched](https://github.com/Naluks/Recently-watched-seanime) | A "Recently watched" row on your Home screen |
+| [Hover Redesign](https://github.com/Naluks/seanime-hover-redesign) | A cleaner hover card on every poster |
+
+---
+Made by [Naluks](https://github.com/Naluks). Found a bug or have an idea? [Open an issue](https://github.com/Naluks/seanime-sequel-alert/issues).
