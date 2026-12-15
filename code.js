@@ -86,7 +86,7 @@ function init() {
                 edges.forEach((edge) => {
                     const kind = String(edge.relationType || "")
                     const node = edge.node
-                    if ((kind === "SEQUEL" || kind === "PREQUEL") && node && node.id && String(node.format || "") !== "MUSIC") {
+                    if ((kind === "SEQUEL" || kind === "PREQUEL") && node && node.id && ["MUSIC", "MANGA", "NOVEL", "ONE_SHOT"].indexOf(String(node.format || "")) < 0) {
                         items.push({
                             id: node.id,
                             kind: kind === "SEQUEL" ? "Sequel" : "Prequel",
@@ -270,6 +270,7 @@ function init() {
                     info[Number(e.media.id)] = { st: String(e.status || ""), pr: Number(e.progress) || 0 }
                 }
             }))
+            const NOT_ANIME = { MANGA: 1, NOVEL: 1, ONE_SHOT: 1, MUSIC: 1 }
             const isWatched = (i) => !!i && (i.pr > 0 || !!WATCHED_STATUS[i.st])
             const out = {}
             entries.forEach((e) => {
@@ -279,7 +280,7 @@ function init() {
                     const n = edge && edge.node
                     if (!n || String(edge.relationType || "") !== "SEQUEL" || !n.id) return
                     const id = Number(n.id)
-                    if (out[id] || String(n.format || "") === "MUSIC") return
+                    if (out[id] || NOT_ANIME[String(n.format || "")]) return
                     const mine = info[id]
                     if (isWatched(mine)) return
                     const t = n.title || {}
@@ -297,6 +298,7 @@ function init() {
                         episodes: Number(n.episodes) || 0,
                         adult: isTrue(n.isAdult),
                         mine: mine ? mine.st : "",
+                        minePr: mine ? mine.pr : 0,
                     }
                 })
             })
@@ -403,8 +405,9 @@ function init() {
             else {
                 body = "<div class=\"sa-grid\">" + list.map((m) => {
                     const meta = [capitalize(m.season) + (m.year ? " " + m.year : ""), FORMAT_TEXT[m.format] || m.format].filter((x) => x && String(x).trim()).join(" | ")
-                    const cover = m.cover ? "<img src=\"" + esc(m.cover) + "\" alt=\"\" loading=\"lazy\">" : ""
-                    return "<div class=\"sa-card\" data-sa-act=\"open\" data-sa-arg=\"" + m.id + "\"><div class=\"sa-cv\">" + cover
+                    const cover = m.cover ? "<img src=\"" + esc(m.cover) + "\" alt=\"" + esc(m.title) + "\" loading=\"lazy\">" : ""
+                    const listData = m.mine ? " data-list-data=\"" + esc(JSON.stringify({ status: m.mine, progress: m.minePr || 0, score: 0 })) + "\"" : ""
+                    return "<div class=\"sa-card\" data-media-entry-card-container data-media-type=\"anime\" data-media-id=\"" + m.id + "\"" + listData + " data-sa-act=\"open\" data-sa-arg=\"" + m.id + "\"><div class=\"sa-cv\" data-media-entry-card-body>" + cover
                         + (m.status === "RELEASING" || m.status === "NOT_YET_RELEASED" ? "<span class=\"sa-pill\">" + (STATUS_TEXT[m.status] || m.status) + "</span>" : "")
                         + (m.mine ? "<span class=\"sa-mine\">" + esc(LIST_TEXT[m.mine] || m.mine) + "</span>" : "")
                         + (m.score ? "<span class=\"sa-sc\">" + m.score + "%</span>" : "")
@@ -413,13 +416,14 @@ function init() {
             }
             return "<style>"
                 + LIST + ">*:not([data-sa-panel]){display:none!important}"
+                + LIST + "[data-rw-search-on]>[data-sa-panel][data-sa-panel]{position:static!important;left:auto!important;top:auto!important;width:auto!important;height:auto!important;overflow:visible!important;opacity:1!important;pointer-events:auto!important;display:block!important}"
                 + ".sa-head{display:flex;align-items:center;justify-content:space-between;gap:1rem;margin-bottom:1rem}"
                 + ".sa-head h3{font-size:1.25rem;font-weight:700}"
                 + ".sa-small{font-size:.8rem;color:rgba(255,255,255,.6)}"
                 + ".sa-refresh{padding:.35rem .75rem;border-radius:.5rem;cursor:pointer;font-size:.8rem;background:rgba(255,255,255,.1)}.sa-refresh:hover{background:rgba(255,255,255,.2)}"
                 + ".sa-note{color:rgba(255,255,255,.7);padding:2rem 0}"
                 + ".sa-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(10.5rem,1fr));gap:1rem}"
-                + ".sa-card{cursor:pointer}.sa-cv{position:relative;aspect-ratio:6/8;border-radius:.5rem;overflow:hidden;background:#161616}.sa-cv img{width:100%;height:100%;object-fit:cover;transition:transform .25s}.sa-card:hover img{transform:scale(1.07)}"
+                + ".sa-card{cursor:pointer;position:relative}.sa-cv{position:relative;aspect-ratio:6/8;border-radius:.5rem;overflow:hidden;background:#161616}.sa-cv img{width:100%;height:100%;object-fit:cover;transition:transform .25s}.sa-card:hover img{transform:scale(1.07)}"
                 + ".sa-pill{position:absolute;left:.4rem;top:.4rem;font-size:.7rem;font-weight:700;padding:.15rem .45rem;border-radius:.4rem;background:rgba(97,82,223,.9);color:#fff}"
                 + ".sa-mine{position:absolute;left:0;right:0;bottom:0;text-align:center;font-size:.7rem;font-weight:700;padding:.2rem;background:rgba(22,163,74,.92);color:#fff}"
                 + ".sa-sc{position:absolute;right:.4rem;top:.4rem;font-size:.7rem;font-weight:700;padding:.1rem .4rem;border-radius:.4rem;background:rgba(0,0,0,.7);color:#fff}"
@@ -497,7 +501,7 @@ function init() {
         // ------------------------------------------------------------------ the page script
         // This function runs inside the page: clicks are handled right there (instant) and only the result is sent to the plugin
         function saClient() {
-            var VERSION = "6"
+            var VERSION = "7"
             if (window.__saClient === VERSION) return
             if (typeof window.__saDispose === "function") { try { window.__saDispose() } catch (e) {} }
             window.__saClient = VERSION
@@ -522,6 +526,7 @@ function init() {
                 c.setAttribute("data-sa-on", on ? "1" : "")
             }
             function onClick(e) {
+                if (e.target && e.target.closest && e.target.closest(".hr-over")) return // Hover Redesign's own buttons
                 var t = e.target && e.target.closest ? e.target.closest("[data-sa-act]") : null
                 if (!t) {
                     if (!(e.target && e.target.closest && e.target.closest("[data-sa-bar]"))) closeMenus()
