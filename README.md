@@ -66,6 +66,7 @@ Sequel Alert watches the direct sequels and prequels of what you finish. A butto
 
 ## Changelog
 
+- **1.3.3** - Missed sequels now follows the Tags filter (it reads the tags of your missed sequels from AniList the first time a tag is selected).
 - **1.3.2** - Missed sequels now shows up when "Exclude my list" or "Only my list" is selected (the Exclude plugin was hiding it). The cards work with Hover Redesign. Manga and novels are no longer listed.
 - **1.3.1** - Fixed Missed sequels showing nothing with no filters (the adult flag was being read wrongly, so every entry looked adult). The switch now matches the Adult switch's size and position.
 - **1.3.0** - Fixed Missed sequels showing nothing with no filters: the filters and the Exclude buttons are now read straight from the page, and the panel tells you which filters it read. The switch is aligned exactly with the Adult switch. The plugin heals itself if it stops responding.

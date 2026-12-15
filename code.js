@@ -244,6 +244,39 @@ function init() {
         let missedAt = 0
         let listMode = "all" // the mode of the "Exclude Anime on List" plugin
         let params = null // the filters of the Search page
+        const tagCache = {} // id -> [tag names], asked from AniList only when a tag filter is on
+        let tagState = "" // "", "loading", "error"
+        let tagVersion = 0
+        function missingTags() { return (missed || []).filter((m) => !tagCache[m.id]) }
+        function loadTags() {
+            if (tagState === "loading" || !missed) return
+            const todo = missingTags().map((m) => m.id)
+            if (!todo.length) return
+            tagState = "loading"
+            ctx.setTimeout(() => {
+                try {
+                    for (let i = 0; i < todo.length; i += 25) {
+                        const ids = todo.slice(i, i + 25)
+                        const q = "query{" + ids.map((id, k) => "m" + k + ":Media(id:" + id + "){id tags{name}}").join(" ") + "}"
+                        const res = $anilist.customQuery({ query: q, variables: {} }, "")
+                        if (res && res.errors && res.errors.length) throw new Error(String(res.errors[0].message))
+                        const data = (res && res.data) || res || {}
+                        ids.forEach((id, k) => {
+                            const o = data["m" + k]
+                            tagCache[id] = o && o.tags ? o.tags.map((t) => String(t.name)) : []
+                        })
+                        tagVersion++
+                    }
+                    tagState = ""
+                }
+                catch (e) {
+                    tagState = "error"
+                    console.warn("sequel-alert: could not read the tags", e)
+                }
+                tagVersion++
+                drawSearch(true)
+            }, 20)
+        }
 
         const WATCHED_STATUS = { COMPLETED: 1, CURRENT: 1, REPEATING: 1 }
 
@@ -338,8 +371,9 @@ function init() {
         }
 
         function parseParams(ui) {
-            const p = { sort: "score", status: [], genres: [], format: null, season: null, year: null, score: null, title: "", adult: false }
+            const p = { sort: "score", status: [], genres: [], tags: [], format: null, season: null, year: null, score: null, title: "", adult: false }
             if (!ui) return p
+            p.tags = (ui.tags || []).map(String)
             ;(ui.texts || []).forEach((t) => {
                 t = String(t).trim()
                 if (SORT_LABELS[t]) p.sort = SORT_LABELS[t]
@@ -365,12 +399,13 @@ function init() {
             if (p.year) parts.push("year " + p.year)
             if (p.score) parts.push("score " + p.score + "+")
             if (p.genres.length) parts.push("genres " + p.genres.join("/"))
+            if (p.tags.length) parts.push("tags " + p.tags.join("/"))
             if (p.adult) parts.push("adult only")
             return parts.length ? parts.join(", ") : "none"
         }
 
         function visibleMissed() {
-            const p = params || { sort: "score", status: [], genres: [], format: null, season: null, year: null, score: null, title: "", adult: false }
+            const p = params || { sort: "score", status: [], genres: [], tags: [], format: null, season: null, year: null, score: null, title: "", adult: false }
             const list = (missed || []).filter((m) => {
                 if (listMode === "exclude" && m.mine) return false
                 if (listMode === "only" && !m.mine) return false
@@ -381,6 +416,7 @@ function init() {
                 if (p.year && m.year !== p.year) return false
                 if (p.score && m.score < p.score) return false
                 if (p.genres.length && !p.genres.some((g) => m.genres.indexOf(g) > -1)) return false
+                if (p.tags && p.tags.length && !(tagCache[m.id] || []).some((t) => p.tags.indexOf(t) > -1)) return false
                 if (p.adult !== m.adult) return false
                 return true
             })
@@ -401,6 +437,8 @@ function init() {
             if (missedError) body = "<p class=\"sa-note\">Could not work them out: " + esc(missedError) + "</p>"
             else if (!missed) body = "<p class=\"sa-note\">Looking for the sequels you missed...</p>"
             else if (missed.length === 0) body = "<p class=\"sa-note\">No missed sequels: you watched every sequel of what you watched.</p>"
+            else if (params && params.tags.length && missingTags().length && tagState !== "error") body = "<p class=\"sa-note\">Reading the tags of your missed sequels from AniList...</p>"
+            else if (params && params.tags.length && tagState === "error") body = "<p class=\"sa-note\">Could not read the tags from AniList, try Refresh.</p>"
             else if (list.length === 0) body = "<p class=\"sa-note\">None of your " + missed.length + " missed sequels match the filters above.<br><span class=\"sa-small\">Filters I read: " + esc(filterText(params || parseParams(null), listMode)) + " (" + missed.filter((x) => x.adult).length + " of " + missed.length + " are adult)</span></p>"
             else {
                 body = "<div class=\"sa-grid\">" + list.map((m) => {
@@ -463,7 +501,8 @@ function init() {
                     const ui = await readUi()
                     listMode = ui && (ui.mode === "only" || ui.mode === "exclude") ? ui.mode : "all"
                     params = parseParams(ui)
-                    const psig = JSON.stringify([missed ? missed.length : -1, missedError, listMode, params])
+                    if (params.tags.length && missed && missingTags().length && tagState === "") { tagState = ""; loadTags() }
+                    const psig = JSON.stringify([missed ? missed.length : -1, missedError, listMode, params, tagVersion, tagState])
                     if (!panel) {
                         panel = await ctx.dom.createElement("div")
                         panel.setAttribute("data-sa-panel", "")
@@ -501,7 +540,7 @@ function init() {
         // ------------------------------------------------------------------ the page script
         // This function runs inside the page: clicks are handled right there (instant) and only the result is sent to the plugin
         function saClient() {
-            var VERSION = "7"
+            var VERSION = "8"
             if (window.__saClient === VERSION) return
             if (typeof window.__saDispose === "function") { try { window.__saDispose() } catch (e) {} }
             window.__saClient = VERSION
@@ -602,9 +641,19 @@ function init() {
                     var n
                     while ((n = w.nextNode())) {
                         var pe = n.parentElement
-                        if (pe && pe.closest("[data-sa-switch],[data-sa-cell],script,style")) continue
+                        if (pe && pe.closest("[data-sa-switch],[data-sa-cell],script,style,[data-advanced-search-options-tags]")) continue
                         var t = String(n.nodeValue || "").trim()
                         if (t) texts.push(t)
+                    }
+                    var tags = []
+                    var tbox = document.querySelector("[data-advanced-search-options-tags]")
+                    if (tbox) {
+                        var tw = document.createTreeWalker(tbox, NodeFilter.SHOW_TEXT, null)
+                        var tn
+                        while ((tn = tw.nextNode())) {
+                            var tt = String(tn.nodeValue || "").trim()
+                            if (tt && tt !== "All tags") tags.push(tt)
+                        }
                     }
                     var inp = box.querySelector("input[placeholder=\"Title\"]")
                     var sw = box.querySelector("[role=switch]")
@@ -615,7 +664,7 @@ function init() {
                         if (act(btns[2])) mode = "only"
                         else if (act(btns[1])) mode = "exclude"
                     }
-                    var json = JSON.stringify({ texts: texts, title: inp ? inp.value : "", adult: !!(sw && sw.getAttribute("aria-checked") === "true"), mode: mode })
+                    var json = JSON.stringify({ texts: texts, tags: tags, title: inp ? inp.value : "", adult: !!(sw && sw.getAttribute("aria-checked") === "true"), mode: mode })
                     if (bridge.getAttribute("data-ui") !== json) bridge.setAttribute("data-ui", json)
                 } catch (e) {}
             }
@@ -728,6 +777,7 @@ function init() {
                 ctx.setTimeout(() => drawSearch(true), 30)
             }
             else if (act === "refresh") {
+                if (tagState === "error") tagState = ""
                 loadMissed(true)
                 drawSearch(true)
             }
