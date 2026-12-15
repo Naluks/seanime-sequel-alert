@@ -247,6 +247,17 @@ function init() {
 
         const WATCHED_STATUS = { COMPLETED: 1, CURRENT: 1, REPEATING: 1 }
 
+        // A yes/no from the app may arrive as a special object (an object is always "true" for !!): read its real value
+        function isTrue(v) {
+            if (v === true) return true
+            if (v === false || v === null || v === undefined) return false
+            try {
+                if (typeof v.valueOf === "function" && v.valueOf() === true) return true
+                return String(v) === "true"
+            }
+            catch (e) { return false }
+        }
+
         // Every sequel of an anime you watched that you have not watched yourself, released or not, on your list or not
         function computeMissed() {
             const col = $anilist.getAnimeCollectionWithRelations()
@@ -284,7 +295,7 @@ function init() {
                         genres: (n.genres || []).map(String),
                         score: Number(n.meanScore) || 0,
                         episodes: Number(n.episodes) || 0,
-                        adult: !!n.isAdult,
+                        adult: isTrue(n.isAdult),
                         mine: mine ? mine.st : "",
                     }
                 })
@@ -388,7 +399,7 @@ function init() {
             if (missedError) body = "<p class=\"sa-note\">Could not work them out: " + esc(missedError) + "</p>"
             else if (!missed) body = "<p class=\"sa-note\">Looking for the sequels you missed...</p>"
             else if (missed.length === 0) body = "<p class=\"sa-note\">No missed sequels: you watched every sequel of what you watched.</p>"
-            else if (list.length === 0) body = "<p class=\"sa-note\">None of your " + missed.length + " missed sequels match the filters above.<br><span class=\"sa-small\">Filters I read: " + esc(filterText(params || parseParams(null), listMode)) + "</span></p>"
+            else if (list.length === 0) body = "<p class=\"sa-note\">None of your " + missed.length + " missed sequels match the filters above.<br><span class=\"sa-small\">Filters I read: " + esc(filterText(params || parseParams(null), listMode)) + " (" + missed.filter((x) => x.adult).length + " of " + missed.length + " are adult)</span></p>"
             else {
                 body = "<div class=\"sa-grid\">" + list.map((m) => {
                     const meta = [capitalize(m.season) + (m.year ? " " + m.year : ""), FORMAT_TEXT[m.format] || m.format].filter((x) => x && String(x).trim()).join(" | ")
@@ -486,7 +497,7 @@ function init() {
         // ------------------------------------------------------------------ the page script
         // This function runs inside the page: clicks are handled right there (instant) and only the result is sent to the plugin
         function saClient() {
-            var VERSION = "5"
+            var VERSION = "6"
             if (window.__saClient === VERSION) return
             if (typeof window.__saDispose === "function") { try { window.__saDispose() } catch (e) {} }
             window.__saClient = VERSION
@@ -615,6 +626,23 @@ function init() {
                     var ol = oc && oc.querySelector("label")
                     var a = sw.getBoundingClientRect(), b = mb.getBoundingClientRect()
                     if (!a.height || !b.height) return
+                    // same size as the Adult switch (a tiny difference in size looks like a shift)
+                    if (Math.abs(a.width - b.width) > 0.5 || Math.abs(a.height - b.height) > 0.5) {
+                        mb.style.width = a.width + "px"
+                        mb.style.height = a.height + "px"
+                        mb.style.minWidth = a.width + "px"
+                        mb.style.minHeight = a.height + "px"
+                        mb.style.flex = "none"
+                        b = mb.getBoundingClientRect()
+                    }
+                    var oth = sw.querySelector(".UI-Switch__thumb"), mth = mb.querySelector(".UI-Switch__thumb")
+                    if (oth && mth) {
+                        var ot = oth.getBoundingClientRect(), mt = mth.getBoundingClientRect()
+                        if (Math.abs(ot.width - mt.width) > 0.5 || Math.abs(ot.height - mt.height) > 0.5) {
+                            mth.style.width = ot.width + "px"
+                            mth.style.height = ot.height + "px"
+                        }
+                    }
                     var dy = (a.top + a.height / 2) - (b.top + b.height / 2)
                     if (Math.abs(dy) > 0.4) {
                         var cur = parseFloat(mine.getAttribute("data-sa-dy") || "0") || 0

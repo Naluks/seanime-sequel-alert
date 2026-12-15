@@ -66,6 +66,7 @@ Sequel Alert watches the direct sequels and prequels of what you finish. A butto
 
 ## Changelog
 
+- **1.3.1** - Fixed Missed sequels showing nothing with no filters (the adult flag was being read wrongly, so every entry looked adult). The switch now matches the Adult switch's size and position.
 - **1.3.0** - Fixed Missed sequels showing nothing with no filters: the filters and the Exclude buttons are now read straight from the page, and the panel tells you which filters it read. The switch is aligned exactly with the Adult switch. The plugin heals itself if it stops responding.
 - **1.2.0** - Missed sequels lists every unwatched sequel (released or not, listed or not), follows the native filters and Exclude Anime on List. Adult-style switch.
 - **1.1.0** - Clicks are handled inside the page so everything reacts on the first click.
