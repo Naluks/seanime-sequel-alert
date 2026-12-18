@@ -4,6 +4,14 @@
 
 Sequel Alert watches the direct sequels and prequels of what you finish. A button on every anime page flashes when a sequel is waiting, and a **Missed sequels** switch on the Search page lists every sequel you have not watched yet.
 
+| | |
+| --- | --- |
+| **ID** | `sequel-alert` |
+| **Author** | Naluks |
+| **Language** | Multi-language, written in JavaScript |
+| **Manifest URL** | `https://raw.githubusercontent.com/Naluks/seanime-sequel-alert/main/sequel-alert.json` |
+| **Website** | https://github.com/Naluks/seanime-sequel-alert |
+
 ## Features
 
 ### On the anime page
