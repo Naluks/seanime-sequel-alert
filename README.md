@@ -20,6 +20,10 @@ Sequel Alert watches the direct sequels and prequels of what you finish. A butto
 - Click it to see the related anime and open any of them. Use **Stop button flashing for this anime** (and **Flash again**) to mute one anime.
 - It stops flashing by itself once you watch that season.
 
+### Settings (the Sequel Alert icon in the tray)
+- **Two separate buttons, Sequel and Prequel, instead of one Sequel / Prequel button.** When it is on, each button opens its own menu (only sequels, or only prequels) and flashes by itself.
+- With it on, two more switches let you **hide the Sequel button or the Prequel button**.
+
 ### On the Search page: Missed sequels
 - A **Missed sequels** switch appears next to the Adult switch, in the same style.
 - When it is on, the results show **every sequel of an anime you watched that you have not watched yourself**: released or not, on your list or not.
@@ -56,7 +60,7 @@ Sequel Alert watches the direct sequels and prequels of what you finish. A butto
 
 | Permission | Why it is needed |
 | --- | --- |
-| `storage` | Remembers which anime you muted. |
+| `storage` | Remembers which anime you muted and your button settings. |
 | `anilist` | Reads your list and the relations (sequels, prequels) of each anime. |
 | `dom-script-manipulation` (unsafe flag) | Runs a small script inside Seanime's page. This is how the plugin adds buttons and handles clicks instantly. Seanime shows a warning for this flag and turns off auto-update for the plugin. |
 
@@ -74,6 +78,7 @@ Sequel Alert watches the direct sequels and prequels of what you finish. A butto
 
 ## Changelog
 
+- **1.4.0** - New tray with a setting to split the Sequel / Prequel button into two buttons, with switches to hide either one. Opening one menu closes the other. Small internal change to avoid a rare engine error.
 - **1.3.3** - Missed sequels now follows the Tags filter (it reads the tags of your missed sequels from AniList the first time a tag is selected).
 - **1.3.2** - Missed sequels now shows up when "Exclude my list" or "Only my list" is selected (the Exclude plugin was hiding it). The cards work with Hover Redesign. Manga and novels are no longer listed.
 - **1.3.1** - Fixed Missed sequels showing nothing with no filters (the adult flag was being read wrongly, so every entry looked adult). The switch now matches the Adult switch's size and position.

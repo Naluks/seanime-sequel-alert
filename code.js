@@ -28,6 +28,12 @@ function init() {
             $storage.set("muted", muted)
         }
 
+        // Settings (tray): one button for both, or two separate buttons
+        const settings = Object.assign({ split: false, showSequel: true, showPrequel: true }, load("settings", {}))
+        function saveSettings() {
+            $storage.set("settings", settings)
+        }
+
         function esc(text) {
             return String(text === undefined || text === null ? "" : text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;")
         }
@@ -123,7 +129,7 @@ function init() {
         const ICON_BELL = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 8 3 8H3s3-1 3-8"/><path d="M10.3 20a2 2 0 0 0 3.4 0"/></svg>'
 
         const CSS = "<style>"
-            + "[data-sa-bar]{position:relative;display:inline-flex}[data-sa-bar] .sa-menu{display:none}[data-sa-bar][data-open] .sa-menu{display:block}"
+            + "[data-sa-bar]{display:inline-flex;gap:.5rem;align-items:center}[data-sa-grp]{position:relative;display:inline-flex}[data-sa-grp] .sa-menu{display:none}[data-sa-grp][data-open] .sa-menu{display:block}"
             + ".sa-btn{display:inline-flex;align-items:center;gap:.45rem;height:2.5rem;padding:0 .9rem;border-radius:.5rem;cursor:pointer;user-select:none;font-weight:600;font-size:.9rem;color:#fff;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.12)}"
             + ".sa-btn:hover{background:rgba(255,255,255,.2)}"
             + ".sa-btn.sa-dim{color:rgba(255,255,255,.5)}"
@@ -159,28 +165,77 @@ function init() {
             return { id: id, status: status, rows: rows, flash: flash, muted: !!muted[id], pending: pending }
         }
 
-        function barHtml(s) {
-            const hasSequel = s.rows.some((r) => r.kind === "Sequel")
-            const hasPrequel = s.rows.some((r) => r.kind === "Prequel")
-            const text = s.pending ? "Checking..." : hasSequel && hasPrequel ? "Sequel / Prequel" : hasSequel ? "Sequel" : hasPrequel ? "Prequel" : "No sequel"
-            const empty = s.rows.length === 0
-            const rows = s.rows.map((r) => {
-                const meta = [FORMAT_TEXT[r.format] || r.format, r.year ? String(r.year) : "", STATUS_TEXT[r.status] || r.status].filter(Boolean).join(" | ")
-                return "<div class=\"sa-row\" data-sa-act=\"go\" data-sa-arg=\"" + r.id + "\"><div><div class=\"sa-t\">" + esc(r.title) + "</div><div class=\"sa-s\">" + esc(meta)
-                    + (r.onList ? " | On your list: " + esc(r.listText) : " | Not on your list") + "</div></div>"
-                    + "<span class=\"sa-tag" + (r.kind === "Prequel" ? " sa-p" : "") + "\">" + r.kind + "</span></div>"
-            })
+        function rowHtml(r) {
+            const meta = [FORMAT_TEXT[r.format] || r.format, r.year ? String(r.year) : "", STATUS_TEXT[r.status] || r.status].filter(Boolean).join(" | ")
+            return "<div class=\"sa-row\" data-sa-act=\"go\" data-sa-arg=\"" + r.id + "\"><div><div class=\"sa-t\">" + esc(r.title) + "</div><div class=\"sa-s\">" + esc(meta)
+                + (r.onList ? " | On your list: " + esc(r.listText) : " | Not on your list") + "</div></div>"
+                + "<span class=\"sa-tag" + (r.kind === "Prequel" ? " sa-p" : "") + "\">" + r.kind + "</span></div>"
+        }
+
+        // One button with its own menu. kind: "all", "Sequel" or "Prequel"
+        function groupHtml(s, kind) {
+            const mine = kind === "all" ? s.rows : s.rows.filter((r) => r.kind === kind)
+            const hasSequel = mine.some((r) => r.kind === "Sequel")
+            const hasPrequel = mine.some((r) => r.kind === "Prequel")
+            const none = kind === "all" ? "No sequel" : "No " + kind.toLowerCase()
+            const text = s.pending ? "Checking..." : kind !== "all" ? (mine.length ? kind : none) : hasSequel && hasPrequel ? "Sequel / Prequel" : hasSequel ? "Sequel" : hasPrequel ? "Prequel" : none
+            const empty = mine.length === 0
+            const flash = s.flash && mine.some((r) => !r.seen)
+            const emptyText = s.pending ? "Still asking AniList..." : kind === "all" ? "This anime has no direct sequel or prequel on AniList." : "This anime has no direct " + kind.toLowerCase() + " on AniList."
             const menu = "<div class=\"sa-menu\">"
-                + (rows.length ? rows.join("") : "<div class=\"sa-s\" style=\"padding:.6rem\">" + (s.pending ? "Still asking AniList..." : "This anime has no direct sequel or prequel on AniList.") + "</div>")
+                + (mine.length ? mine.map(rowHtml).join("") : "<div class=\"sa-s\" style=\"padding:.6rem\">" + emptyText + "</div>")
                 + "<div class=\"sa-sep\"></div>"
                 + "<div class=\"sa-stop\" data-sa-act=\"mute\" data-sa-arg=\"" + s.id + "\">" + (s.muted ? "Flash again for this anime" : "Stop button flashing for this anime") + "</div>"
                 + "</div>"
-            return CSS + "<div class=\"sa-btn" + (s.flash ? " sa-flash" : "") + (empty ? " sa-dim" : "") + "\" data-sa-act=\"menu\" title=\"Direct sequels and prequels\">" + ICON_BELL + "<span>" + text + "</span></div>" + menu
+            const title = kind === "all" ? "Direct sequels and prequels" : kind === "Sequel" ? "Direct sequels" : "Direct prequels"
+            return "<div data-sa-grp=\"" + kind + "\"><div class=\"sa-btn" + (flash ? " sa-flash" : "") + (empty ? " sa-dim" : "") + "\" data-sa-act=\"menu\" title=\"" + title + "\">" + ICON_BELL + "<span>" + text + "</span></div>" + menu + "</div>"
         }
 
-        async function drawBar(force) {
+        function barHtml(s) {
+            const kinds = !settings.split ? ["all"] : [settings.showSequel ? "Sequel" : "", settings.showPrequel ? "Prequel" : ""].filter(Boolean)
+            return CSS + kinds.map((k) => groupHtml(s, k)).join("")
+        }
+
+        async function drawBarInner(force) {
             const id = currentId()
             if (!id) return
+            const row = await within(ctx.dom.queryOne(ROW), 3000)
+            if (row === TIMEOUT) return
+            if (!row) {
+                // The page is still being built: look again shortly
+                if (rowTries < 25) {
+                    rowTries++
+                    ctx.setTimeout(() => scheduleBar(0, false), 600)
+                }
+                return
+            }
+            rowTries = 0
+            const s = snapshot(id)
+            const sig = JSON.stringify([s, settings.split, settings.showSequel, settings.showPrequel])
+            let bar = await within(ctx.dom.queryOne(BAR), 3000)
+            if (bar === TIMEOUT) return
+            if (bar && !force && sig === lastSig) return
+            lastSig = sig
+            if (!bar) {
+                bar = await ctx.dom.createElement("div")
+                bar.setAttribute("data-sa-bar", "")
+                row.append(bar)
+            }
+            bar.setInnerHTML(barHtml(s))
+            // Still waiting for AniList: ask again in a little while
+            if (s.pending) ctx.setTimeout(() => scheduleBar(0, false), 5000)
+        }
+
+        function drawBarDone() {
+            rendering = false
+            if (renderAgain) {
+                renderAgain = false
+                ctx.setTimeout(() => drawBar(false), 150)
+            }
+        }
+
+        function drawBar(force) {
+            if (!currentId()) return
             // A lost page request must never block later updates
             if (rendering && Date.now() - renderStarted > 5000) rendering = false
             if (rendering) {
@@ -189,43 +244,10 @@ function init() {
             }
             rendering = true
             renderStarted = Date.now()
-            try {
-                const row = await within(ctx.dom.queryOne(ROW), 3000)
-                if (row === TIMEOUT) return
-                if (!row) {
-                    // The page is still being built: look again shortly
-                    if (rowTries < 25) {
-                        rowTries++
-                        ctx.setTimeout(() => scheduleBar(0, false), 600)
-                    }
-                    return
-                }
-                rowTries = 0
-                const s = snapshot(id)
-                const sig = JSON.stringify([s])
-                let bar = await within(ctx.dom.queryOne(BAR), 3000)
-                if (bar === TIMEOUT) return
-                if (bar && !force && sig === lastSig) return
-                lastSig = sig
-                if (!bar) {
-                    bar = await ctx.dom.createElement("div")
-                    bar.setAttribute("data-sa-bar", "")
-                    row.append(bar)
-                }
-                bar.setInnerHTML(barHtml(s))
-                // Still waiting for AniList: ask again in a little while
-                if (s.pending) ctx.setTimeout(() => scheduleBar(0, false), 5000)
-            }
-            catch (e) {
+            drawBarInner(force).then(drawBarDone, (e) => {
                 console.warn("sequel-alert: could not draw the button", e)
-            }
-            finally {
-                rendering = false
-                if (renderAgain) {
-                    renderAgain = false
-                    ctx.setTimeout(() => drawBar(false), 150)
-                }
-            }
+                drawBarDone()
+            })
         }
 
         let barTimer = null
@@ -540,7 +562,7 @@ function init() {
         // ------------------------------------------------------------------ the page script
         // This function runs inside the page: clicks are handled right there (instant) and only the result is sent to the plugin
         function saClient() {
-            var VERSION = "8"
+            var VERSION = "9"
             if (window.__saClient === VERSION) return
             if (typeof window.__saDispose === "function") { try { window.__saDispose() } catch (e) {} }
             window.__saClient = VERSION
@@ -555,7 +577,7 @@ function init() {
                 b.click()
             }
             function closeMenus() {
-                Array.prototype.forEach.call(document.querySelectorAll("[data-sa-bar][data-open]"), function (e) { e.removeAttribute("data-open") })
+                Array.prototype.forEach.call(document.querySelectorAll("[data-sa-grp][data-open]"), function (e) { e.removeAttribute("data-open") })
             }
             function setChecked(c, on) {
                 var st = on ? "checked" : "unchecked"
@@ -566,6 +588,7 @@ function init() {
             }
             function onClick(e) {
                 if (e.target && e.target.closest && e.target.closest(".hr-over")) return // Hover Redesign's own buttons
+                if (e.target && e.target.closest && e.target.closest("[data-sa-bridge]")) return // the plugin's own messages
                 var t = e.target && e.target.closest ? e.target.closest("[data-sa-act]") : null
                 if (!t) {
                     if (!(e.target && e.target.closest && e.target.closest("[data-sa-bar]"))) closeMenus()
@@ -576,8 +599,12 @@ function init() {
                 var act = t.getAttribute("data-sa-act")
                 var arg = t.getAttribute("data-sa-arg") || ""
                 if (act === "menu") {
-                    var bar = t.closest("[data-sa-bar]")
-                    if (bar) { if (bar.hasAttribute("data-open")) bar.removeAttribute("data-open"); else bar.setAttribute("data-open", "") }
+                    var grp = t.closest("[data-sa-grp]")
+                    if (grp) {
+                        var was = grp.hasAttribute("data-open")
+                        closeMenus()
+                        if (!was) grp.setAttribute("data-open", "")
+                    }
                     return
                 }
                 if (act === "go") closeMenus()
@@ -731,7 +758,10 @@ function init() {
             setupRunning = true
             setupStarted = Date.now()
             try {
-                if (await within(ctx.dom.queryOne("[data-sa-bridge]"), 4000)) return // there, or the page is too busy to answer: try again later
+                if (await within(ctx.dom.queryOne("[data-sa-bridge]"), 4000)) {
+                    setupRunning = false
+                    return // there, or the page is too busy to answer: try again later
+                }
                 const bridge = await ctx.dom.createElement("div")
                 bridge.setAttribute("data-sa-bridge", "")
                 bridge.setCssText("display:none")
@@ -753,9 +783,7 @@ function init() {
             catch (e) {
                 console.warn("sequel-alert: setup failed", e)
             }
-            finally {
-                setupRunning = false
-            }
+            setupRunning = false
         }
 
         function handle(act, arg) {
@@ -782,6 +810,44 @@ function init() {
                 drawSearch(true)
             }
         }
+
+        // ------------------------------------------------------------------ tray: settings
+        const tray = ctx.newTray({ iconUrl: "https://raw.githubusercontent.com/Naluks/seanime-sequel-alert/main/icon.png", withContent: true, width: "22rem", tooltipText: "Sequel Alert" })
+        const trayRev = ctx.state(0)
+        function bump() { trayRev.set(trayRev.get() + 1) }
+        const splitRef = ctx.fieldRef(settings.split)
+        const showSequelRef = ctx.fieldRef(settings.showSequel)
+        const showPrequelRef = ctx.fieldRef(settings.showPrequel)
+        function redrawButtons() {
+            saveSettings()
+            lastSig = ""
+            scheduleBar(0, true)
+            bump()
+        }
+        ctx.registerEventHandler("sa-split", (event) => {
+            settings.split = !!(event && event.value !== undefined ? event.value : splitRef.current)
+            redrawButtons()
+        })
+        ctx.registerEventHandler("sa-show-sequel", (event) => {
+            settings.showSequel = !!(event && event.value !== undefined ? event.value : showSequelRef.current)
+            redrawButtons()
+        })
+        ctx.registerEventHandler("sa-show-prequel", (event) => {
+            settings.showPrequel = !!(event && event.value !== undefined ? event.value : showPrequelRef.current)
+            redrawButtons()
+        })
+        tray.render(() => {
+            const items = [
+                tray.text("Sequel Alert", { style: { fontWeight: "600", fontSize: "1rem" } }),
+                tray.switch("Two separate buttons, Sequel and Prequel, instead of one Sequel / Prequel button", { fieldRef: splitRef, onChange: "sa-split", side: "right" }),
+            ]
+            if (settings.split) items.push(tray.div([
+                tray.switch("Show the Sequel button", { fieldRef: showSequelRef, onChange: "sa-show-sequel", side: "right" }),
+                tray.switch("Show the Prequel button", { fieldRef: showPrequelRef, onChange: "sa-show-prequel", side: "right" }),
+            ], { style: { marginLeft: "1rem", paddingLeft: "0.75rem", borderLeft: "2px solid rgba(255,255,255,0.15)", display: "flex", flexDirection: "column", gap: "0.5rem" } }))
+            return tray.stack(items, { gap: 3 })
+        })
+        ctx.effect(() => { tray.update() }, [trayRev])
 
         // ------------------------------------------------------------------ wiring
         let stops = []
