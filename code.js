@@ -562,7 +562,7 @@ function init() {
         // ------------------------------------------------------------------ the page script
         // This function runs inside the page: clicks are handled right there (instant) and only the result is sent to the plugin
         function saClient() {
-            var VERSION = "9"
+            var VERSION = "10"
             if (window.__saClient === VERSION) return
             if (typeof window.__saDispose === "function") { try { window.__saDispose() } catch (e) {} }
             window.__saClient = VERSION
@@ -576,7 +576,17 @@ function init() {
                 b.setAttribute("data-seq", String(Date.now()) + "-" + counter)
                 b.click()
             }
+            // The button is redrawn when your list changes: the open menu is remembered here and put back on the new copy
+            var openKind = null
+            function reopen() {
+                if (openKind === null) return
+                var g = document.querySelector("[data-sa-grp=\"" + openKind + "\"]")
+                if (g && !g.hasAttribute("data-open")) g.setAttribute("data-open", "")
+            }
+            var watcher = new MutationObserver(function () { reopen() })
+            watcher.observe(document.body, { childList: true, subtree: true })
             function closeMenus() {
+                openKind = null
                 Array.prototype.forEach.call(document.querySelectorAll("[data-sa-grp][data-open]"), function (e) { e.removeAttribute("data-open") })
             }
             function setChecked(c, on) {
@@ -603,7 +613,7 @@ function init() {
                     if (grp) {
                         var was = grp.hasAttribute("data-open")
                         closeMenus()
-                        if (!was) grp.setAttribute("data-open", "")
+                        if (!was) { grp.setAttribute("data-open", ""); openKind = grp.getAttribute("data-sa-grp") }
                     }
                     return
                 }
@@ -747,7 +757,7 @@ function init() {
             }
             function tick() { place(); align(); readUi() }
             var placeTimer = setInterval(tick, 400)
-            window.__saDispose = function () { clearInterval(placeTimer); document.removeEventListener("click", onClick, true); window.__saClient = null }
+            window.__saDispose = function () { clearInterval(placeTimer); watcher.disconnect(); document.removeEventListener("click", onClick, true); window.__saClient = null }
         }
 
         let setupRunning = false

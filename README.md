@@ -78,6 +78,7 @@ Sequel Alert watches the direct sequels and prequels of what you finish. A butto
 
 ## Changelog
 
+- **1.4.1** - The Sequel / Prequel menus no longer close by themselves: when the button is redrawn (your list changed, the page refreshed) the open menu is put back. Only an outside click or choosing something closes it.
 - **1.4.0** - New tray with a setting to split the Sequel / Prequel button into two buttons, with switches to hide either one. Opening one menu closes the other. Small internal change to avoid a rare engine error.
 - **1.3.3** - Missed sequels now follows the Tags filter (it reads the tags of your missed sequels from AniList the first time a tag is selected).
 - **1.3.2** - Missed sequels now shows up when "Exclude my list" or "Only my list" is selected (the Exclude plugin was hiding it). The cards work with Hover Redesign. Manga and novels are no longer listed.
