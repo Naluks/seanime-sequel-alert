@@ -1,7 +1,7 @@
 {
   "id": "sequel-alert",
   "name": "Sequel Alert",
-  "version": "1.5.1",
+  "version": "1.5.2",
   "manifestURI": "https://raw.githubusercontent.com/Naluks/seanime-sequel-alert/main/sequel-alert.json",
   "language": "javascript",
   "type": "plugin",

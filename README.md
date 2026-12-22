@@ -23,7 +23,7 @@ Sequel Alert watches the direct sequels and prequels of what you finish. A butto
 ### Settings (the Sequel Alert icon in the tray)
 - **Two separate buttons, Sequel and Prequel, instead of one Sequel / Prequel button.** When it is on, each button opens its own menu (only sequels, or only prequels) and flashes by itself.
 - With it on, two more switches let you **hide the Sequel button or the Prequel button**, and one puts the **Prequel button first**. With separate buttons the Prequel button also flashes while the anime is Watching, Planning, Paused or Rewatching and its prequel is unwatched.
-- **Never flash** turns the flashing off for every anime (also in the button menu). The same menu has *Switch the buttons*.
+- **Never flash** (tray) turns the flashing off for every anime.
 
 ### On the Search page: Missed sequels
 - A **Missed sequels** switch appears next to the Adult switch, in the same style.
@@ -79,8 +79,9 @@ Sequel Alert watches the direct sequels and prequels of what you finish. A butto
 
 ## Changelog
 
+- **1.5.2** - The button settings (Prequel first, Never flash) are only in the tray now, no longer in the button's menu.
 - **1.5.1** - Internal: the drawing of the missed-sequels panel on the search page no longer uses `try / finally` inside async code (a possible cause of the plugin-engine crash "index out of range"). Nothing changes in how it looks.
-- **1.5.0** - With two separate buttons, the Prequel button now also flashes when the anime is Watching, Planning, Paused or Rewatching and its prequel is not watched (not when it is Completed or Dropped). New: **Prequel button first, then Sequel** (tray switch, or *Switch the buttons* in the button menu) and **Never flash** (tray switch, or in the button menu) to turn the flashing off for every anime.
+- **1.5.0** - With two separate buttons, the Prequel button now also flashes when the anime is Watching, Planning, Paused or Rewatching and its prequel is not watched (not when it is Completed or Dropped). New: **Prequel button first, then Sequel** (tray switch) and **Never flash** (tray switch) to turn the flashing off for every anime.
 - **1.4.1** - The Sequel / Prequel menus no longer close by themselves: when the button is redrawn (your list changed, the page refreshed) the open menu is put back. Only an outside click or choosing something closes it.
 - **1.4.0** - New tray with a setting to split the Sequel / Prequel button into two buttons, with switches to hide either one. Opening one menu closes the other. Small internal change to avoid a rare engine error.
 - **1.3.3** - Missed sequels now follows the Tags filter (it reads the tags of your missed sequels from AniList the first time a tag is selected).

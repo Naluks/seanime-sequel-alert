@@ -189,8 +189,6 @@ function init() {
                 + (mine.length ? mine.map(rowHtml).join("") : "<div class=\"sa-s\" style=\"padding:.6rem\">" + emptyText + "</div>")
                 + "<div class=\"sa-sep\"></div>"
                 + "<div class=\"sa-stop\" data-sa-act=\"mute\" data-sa-arg=\"" + s.id + "\">" + (s.muted ? "Flash again for this anime" : "Stop button flashing for this anime") + "</div>"
-                + (settings.split ? "<div class=\"sa-stop\" data-sa-act=\"swap\" data-sa-arg=\"0\">Switch the buttons (" + (settings.swap ? "Sequel first" : "Prequel first") + ")</div>" : "")
-                + "<div class=\"sa-stop\" data-sa-act=\"noflash\" data-sa-arg=\"0\">" + (settings.noFlash ? "Turn flashing back on" : "Never flash (all anime)") + "</div>"
                 + "</div>"
             const title = kind === "all" ? "Direct sequels and prequels" : kind === "Sequel" ? "Direct sequels" : "Direct prequels"
             return "<div data-sa-grp=\"" + kind + "\"><div class=\"sa-btn" + (flash ? " sa-flash" : "") + (empty ? " sa-dim" : "") + "\" data-sa-act=\"menu\" title=\"" + title + "\">" + ICON_BELL + "<span>" + text + "</span></div>" + menu + "</div>"
