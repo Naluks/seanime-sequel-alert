@@ -79,6 +79,7 @@ Sequel Alert watches the direct sequels and prequels of what you finish. A butto
 
 ## Changelog
 
+- **1.5.1** - Internal: the drawing of the missed-sequels panel on the search page no longer uses `try / finally` inside async code (a possible cause of the plugin-engine crash "index out of range"). Nothing changes in how it looks.
 - **1.5.0** - With two separate buttons, the Prequel button now also flashes when the anime is Watching, Planning, Paused or Rewatching and its prequel is not watched (not when it is Completed or Dropped). New: **Prequel button first, then Sequel** (tray switch, or *Switch the buttons* in the button menu) and **Never flash** (tray switch, or in the button menu) to turn the flashing off for every anime.
 - **1.4.1** - The Sequel / Prequel menus no longer close by themselves: when the button is redrawn (your list changed, the page refreshed) the open menu is put back. Only an outside click or choosing something closes it.
 - **1.4.0** - New tray with a setting to split the Sequel / Prequel button into two buttons, with switches to hide either one. Opening one menu closes the other. Small internal change to avoid a rare engine error.

@@ -512,13 +512,21 @@ function init() {
             catch (e) {}
         }
 
-        async function drawSearch(force) {
-            if (page.get().pathname !== "/search") return
+        // The drawing itself is kept apart so no try / finally sits inside async code (it has crashed the plugin engine before):
+        // drawSearch() runs it as a promise and does the clean-up afterwards, whatever happened.
+        function drawSearch(force) {
+            if (page.get().pathname !== "/search") return Promise.resolve()
             if (searchRendering && Date.now() - searchStarted > 5000) searchRendering = false
-            if (searchRendering) { searchAgain = true; return }
+            if (searchRendering) { searchAgain = true; return Promise.resolve() }
             searchRendering = true
             searchAgain = false
             searchStarted = Date.now()
+            return drawSearchNow(force).then(() => {}, () => {}).then(() => {
+                searchRendering = false
+                if (searchAgain) { searchAgain = false; scheduleSearch(50) }
+            })
+        }
+        async function drawSearchNow(force) {
             try {
                 const list = await within(ctx.dom.queryOne(LIST), 3000)
                 let panel = await within(ctx.dom.queryOne("[data-sa-panel]"), 3000)
@@ -548,10 +556,6 @@ function init() {
             }
             catch (e) {
                 console.warn("sequel-alert: could not draw the missed sequels", e)
-            }
-            finally {
-                searchRendering = false
-                if (searchAgain) { searchAgain = false; scheduleSearch(50) }
             }
         }
 
