@@ -29,7 +29,7 @@ function init() {
         }
 
         // Settings (tray): one button for both, or two separate buttons
-        const settings = Object.assign({ split: false, showSequel: true, showPrequel: true }, load("settings", {}))
+        const settings = Object.assign({ split: false, showSequel: true, showPrequel: true, swap: false, noFlash: false }, load("settings", {}))
         function saveSettings() {
             $storage.set("settings", settings)
         }
@@ -162,7 +162,10 @@ function init() {
             })
             // Flash when you finished this one and have not watched a direct sequel or prequel yet
             const flash = status === "COMPLETED" && !muted[id] && rows.some((r) => !r.seen)
-            return { id: id, status: status, rows: rows, flash: flash, muted: !!muted[id], pending: pending }
+            // The Prequel button (when the buttons are separate) also flashes while you are still going through this anime
+            // (Watching, Planning, Paused, Rewatching) and its prequel is not watched; not when it is Completed or Dropped
+            const flashPrequel = ["CURRENT", "PLANNING", "PAUSED", "REPEATING"].indexOf(status) > -1 && !muted[id] && rows.some((r) => r.kind === "Prequel" && !r.seen)
+            return { id: id, status: status, rows: rows, flash: flash, flashPrequel: flashPrequel, muted: !!muted[id], pending: pending }
         }
 
         function rowHtml(r) {
@@ -180,19 +183,21 @@ function init() {
             const none = kind === "all" ? "No sequel" : "No " + kind.toLowerCase()
             const text = s.pending ? "Checking..." : kind !== "all" ? (mine.length ? kind : none) : hasSequel && hasPrequel ? "Sequel / Prequel" : hasSequel ? "Sequel" : hasPrequel ? "Prequel" : none
             const empty = mine.length === 0
-            const flash = s.flash && mine.some((r) => !r.seen)
+            const flash = !settings.noFlash && (kind === "Prequel" ? (s.flash || s.flashPrequel) : s.flash) && mine.some((r) => !r.seen)
             const emptyText = s.pending ? "Still asking AniList..." : kind === "all" ? "This anime has no direct sequel or prequel on AniList." : "This anime has no direct " + kind.toLowerCase() + " on AniList."
             const menu = "<div class=\"sa-menu\">"
                 + (mine.length ? mine.map(rowHtml).join("") : "<div class=\"sa-s\" style=\"padding:.6rem\">" + emptyText + "</div>")
                 + "<div class=\"sa-sep\"></div>"
                 + "<div class=\"sa-stop\" data-sa-act=\"mute\" data-sa-arg=\"" + s.id + "\">" + (s.muted ? "Flash again for this anime" : "Stop button flashing for this anime") + "</div>"
+                + (settings.split ? "<div class=\"sa-stop\" data-sa-act=\"swap\" data-sa-arg=\"0\">Switch the buttons (" + (settings.swap ? "Sequel first" : "Prequel first") + ")</div>" : "")
+                + "<div class=\"sa-stop\" data-sa-act=\"noflash\" data-sa-arg=\"0\">" + (settings.noFlash ? "Turn flashing back on" : "Never flash (all anime)") + "</div>"
                 + "</div>"
             const title = kind === "all" ? "Direct sequels and prequels" : kind === "Sequel" ? "Direct sequels" : "Direct prequels"
             return "<div data-sa-grp=\"" + kind + "\"><div class=\"sa-btn" + (flash ? " sa-flash" : "") + (empty ? " sa-dim" : "") + "\" data-sa-act=\"menu\" title=\"" + title + "\">" + ICON_BELL + "<span>" + text + "</span></div>" + menu + "</div>"
         }
 
         function barHtml(s) {
-            const kinds = !settings.split ? ["all"] : [settings.showSequel ? "Sequel" : "", settings.showPrequel ? "Prequel" : ""].filter(Boolean)
+            const kinds = !settings.split ? ["all"] : (settings.swap ? [settings.showPrequel ? "Prequel" : "", settings.showSequel ? "Sequel" : ""] : [settings.showSequel ? "Sequel" : "", settings.showPrequel ? "Prequel" : ""]).filter(Boolean)
             return CSS + kinds.map((k) => groupHtml(s, k)).join("")
         }
 
@@ -211,7 +216,7 @@ function init() {
             }
             rowTries = 0
             const s = snapshot(id)
-            const sig = JSON.stringify([s, settings.split, settings.showSequel, settings.showPrequel])
+            const sig = JSON.stringify([s, settings.split, settings.showSequel, settings.showPrequel, settings.swap, settings.noFlash])
             let bar = await within(ctx.dom.queryOne(BAR), 3000)
             if (bar === TIMEOUT) return
             if (bar && !force && sig === lastSig) return
@@ -805,6 +810,16 @@ function init() {
                 lastSig = ""
                 scheduleBar(0, true)
             }
+            else if (act === "swap") {
+                settings.swap = !settings.swap
+                try { swapRef.setValue(settings.swap) } catch (e) {}
+                redrawButtons()
+            }
+            else if (act === "noflash") {
+                settings.noFlash = !settings.noFlash
+                try { noFlashRef.setValue(settings.noFlash) } catch (e) {}
+                redrawButtons()
+            }
             else if (act === "go" || act === "open") {
                 ctx.screen.navigateTo("/entry", { id: String(id) })
             }
@@ -828,6 +843,8 @@ function init() {
         const splitRef = ctx.fieldRef(settings.split)
         const showSequelRef = ctx.fieldRef(settings.showSequel)
         const showPrequelRef = ctx.fieldRef(settings.showPrequel)
+        const swapRef = ctx.fieldRef(settings.swap)
+        const noFlashRef = ctx.fieldRef(settings.noFlash)
         function redrawButtons() {
             saveSettings()
             lastSig = ""
@@ -846,6 +863,14 @@ function init() {
             settings.showPrequel = !!(event && event.value !== undefined ? event.value : showPrequelRef.current)
             redrawButtons()
         })
+        ctx.registerEventHandler("sa-swap", (event) => {
+            settings.swap = !!(event && event.value !== undefined ? event.value : swapRef.current)
+            redrawButtons()
+        })
+        ctx.registerEventHandler("sa-noflash", (event) => {
+            settings.noFlash = !!(event && event.value !== undefined ? event.value : noFlashRef.current)
+            redrawButtons()
+        })
         tray.render(() => {
             const items = [
                 tray.text("Sequel Alert", { style: { fontWeight: "600", fontSize: "1rem" } }),
@@ -854,7 +879,9 @@ function init() {
             if (settings.split) items.push(tray.div([
                 tray.switch("Show the Sequel button", { fieldRef: showSequelRef, onChange: "sa-show-sequel", side: "right" }),
                 tray.switch("Show the Prequel button", { fieldRef: showPrequelRef, onChange: "sa-show-prequel", side: "right" }),
+                tray.switch("Prequel button first, then Sequel", { fieldRef: swapRef, onChange: "sa-swap", side: "right" }),
             ], { style: { marginLeft: "1rem", paddingLeft: "0.75rem", borderLeft: "2px solid rgba(255,255,255,0.15)", display: "flex", flexDirection: "column", gap: "0.5rem" } }))
+            items.push(tray.switch("Never flash (turns the flashing off for every anime)", { fieldRef: noFlashRef, onChange: "sa-noflash", side: "right" }))
             return tray.stack(items, { gap: 3 })
         })
         ctx.effect(() => { tray.update() }, [trayRev])
